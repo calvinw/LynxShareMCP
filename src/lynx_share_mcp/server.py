@@ -17,6 +17,7 @@ from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 
+from . import library
 from .remote import LynxError, RemoteClient
 
 logging.basicConfig(level=os.environ.get("LYNX_MCP_LOG_LEVEL", "INFO").upper(), stream=sys.stderr,
@@ -691,6 +692,63 @@ def build_app() -> MCPServer:
         """Redo the last undone step. Needs playback stopped."""
         r = client.write("history.redo")
         return {"changed": r["changed"], "can_undo": r["canUndo"], "can_redo": r["canRedo"]}
+
+    # ---- sounds ---------------------------------------------------------------------------------------------
+    @mcp.tool()
+    def find_sounds(query: str = "", kind: Literal["sample", "preset", "soundfont", "plugin"] | None = None,
+                    limit: int = 25, everywhere: bool = False) -> dict:
+        """Search the sounds LYNX can load onto a channel (its Browser library: FL Studio's Patches - drum and
+        instrument samples, synth presets - LYNX's Presets, ~/Music, and every SoundFont preset LYNX indexed).
+
+        query: words that must all appear in the sound's name or folder, case-insensitive; | separates
+        alternatives inside a word ("kick", "e.piano|rhodes", "pad warm", "bass fingered|finger").
+        kind: "sample" (audio file -> Sampler channel), "preset" (FL synth preset -> LYNX's Synth, converted:
+        an approximation of the FL plugin), "soundfont" (a General MIDI-style preset: pianos, strings, basses,
+        and drum kits on bank 128 that play GM drum keys - 36 kick, 38 snare, 42 closed hat, 46 open hat),
+        "plugin" (a hosted plugin's .lynxpreset, e.g. a Serum 2 sound saved with save_preset: the real plugin with
+        its whole state - wavetables included).
+        everywhere: also Documents/Downloads/Desktop. Returns matches (pass "sound" to load_sound) and the folders
+        with the most matches, to narrow the next search."""
+        return library.search(query, kind, max(1, min(limit, 200)), everywhere)
+
+    @mcp.tool()
+    def load_sound(sound: str, channel: Ref | None = None, name: str | None = None) -> dict:
+        """Give `channel` (id, name or index) the sound `sound` (an id from find_sounds: a file path, or a SoundFont
+        preset "path.sf2#bank:program", or a plugin preset .lynxpreset), in place: its notes, mixer track, volume
+        and pan stay. Without `channel`, a new channel. name: rename it. A .lynxpreset on a channel that already has
+        that plugin only changes its sound. One undo step; stop playback first. Needs a LYNX build with
+        channel.load_file (calvinw/LYNX-SHARE remote-api-ui)."""
+        _need("channel.load_file", "load sounds")
+        path, bank, program = library.parse_sound(sound)
+        args: dict[str, Any] = {"path": str(Path(path).expanduser())}
+        if bank is not None:
+            args.update(bank=bank, program=program)
+        s = _session()
+        if channel is not None:
+            args["channel"] = _channel(s, channel)["index"]
+        if name:
+            args["name"] = name
+        r = client.write("channel.load_file", args, observed=s)
+        return {"channel": r["channelId"], "index": r["channel"], "name": r["name"], "kind": r["kind"]}
+
+    @mcp.tool()
+    def save_preset(channel: Ref, name: str | None = None, path: str | None = None) -> dict:
+        """Save `channel`'s hosted plugin (e.g. Serum 2) with its whole current sound as a .lynxpreset. name: saved
+        as <LYNX presets>/Plugins/<plugin>/<name>.lynxpreset (the plugin window's Presets menu and the Browser's
+        "Plugin presets" list it; find_sounds kind="plugin" finds it). path: an absolute .lynxpreset path instead.
+        Load it back with load_sound. Writes a file only (no undo step). Needs a LYNX build with
+        channel.save_preset (calvinw/LYNX-SHARE remote-api-ui)."""
+        _need("channel.save_preset", "save presets")
+        if not name and not path:
+            raise LynxError("give a name or a path", "invalid")
+        s = _session()
+        args: dict[str, Any] = {"channel": _channel(s, channel)["index"]}
+        if name:
+            args["name"] = name
+        if path:
+            args["path"] = str(Path(path).expanduser())
+        r = client.write("channel.save_preset", args, observed=s)
+        return {"path": r["path"], "channel": _channel(s, channel)["channelId"]}
 
     @mcp.tool()
     def remote_call(op: str, args: dict | None = None) -> dict:

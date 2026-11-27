@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `save_preset` saves a channel's hosted plugin (e.g. Serum 2) as a `.lynxpreset`; `load_sound` loads one back;
+  `find_sounds kind="plugin"` lists them. Needs a LYNX build with `channel.save_preset` (calvinw/LYNX-SHARE
+  remote-api-ui).
+
 ## 0.2.1 (2026-11-26)
 
 - Fix: `write_notes` works with LYNX SHARE 0.1.30 and later, which require every note's `expression` (MPE
