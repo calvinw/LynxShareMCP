@@ -64,11 +64,15 @@ How the project works:
 - Every edit tool is one undo step; the user can undo it with Cmd+Z (Ctrl+Z on Linux).
 
 Limits of this API:
-- Edits are refused while LYNX is playing: call stop first.
+- Edits are refused while LYNX is playing: call stop first. Exception: write_notes and clear_notes work while it
+  plays on a LYNX whose status reports the notesWhilePlaying capability (calvinw/LYNX-SHARE remote-api-ui), so
+  notes can be changed inside a running loop.
 - An edit is refused when the project changed since it was read (code "changed"): read again and redo the plan.
 - An "uncertain" error means the edit may have happened: read the project before doing anything else.
 - A stock LYNX SHARE release cannot save, pause, play from a position, select a channel or open the piano roll
   through this API (those tools then say so; ask the user). Builds of calvinw/LYNX-SHARE's remote-api-ui branch can.
+- selected_sound tells what the user highlighted in LYNX's Browser; load_sound(sound="selected") loads it ("use
+  this one as the kick"). Needs browser.selection (remote-api-ui builds).
 - The piano roll shows ONE channel in the CURRENT pattern. After writing notes the user should look at, call
   select(pattern=..., channel=..., piano_roll=True).
 - Do not save after every edit: save_project only when the user asks.
@@ -354,7 +358,8 @@ def build_app() -> MCPServer:
         position/length in `unit` (beats by default). `channel` (id, name or index) fills in notes that leave theirs
         out. replace=True: these become the notes of `channel` in the pattern (or all of its notes when channel is
         None); replace=False: they are added to what is there. Other LYNX note fields (muted, slide, porta,
-        finePitch, chance, ...) may be given too.
+        finePitch, chance, ...) may be given too. Works while playing when LYNX reports the notesWhilePlaying
+        capability (remote-api-ui builds); otherwise stop first.
         """
         s = _session()
         p = _pattern(s, pattern)
@@ -394,7 +399,8 @@ def build_app() -> MCPServer:
 
     @mcp.tool()
     def clear_notes(pattern: Ref, channel: Ref | None = None) -> dict:
-        """Remove the notes of `channel` from `pattern` (or all of its notes when channel is None)."""
+        """Remove the notes of `channel` from `pattern` (or all of its notes when channel is None). Works while
+        playing when LYNX reports the notesWhilePlaying capability."""
         s = _session()
         p = _pattern(s, pattern)
         kept = []
@@ -714,11 +720,18 @@ def build_app() -> MCPServer:
     @mcp.tool()
     def load_sound(sound: str, channel: Ref | None = None, name: str | None = None) -> dict:
         """Give `channel` (id, name or index) the sound `sound` (an id from find_sounds: a file path, or a SoundFont
-        preset "path.sf2#bank:program", or a plugin preset .lynxpreset), in place: its notes, mixer track, volume
-        and pan stay. Without `channel`, a new channel. name: rename it. A .lynxpreset on a channel that already has
-        that plugin only changes its sound. One undo step; stop playback first. Needs a LYNX build with
-        channel.load_file (calvinw/LYNX-SHARE remote-api-ui)."""
+        preset "path.sf2#bank:program", or a plugin preset .lynxpreset; or "selected": the file highlighted in
+        LYNX's Browser, see selected_sound), in place: its notes, mixer track, volume and pan stay. Without
+        `channel`, a new channel. name: rename it. A .lynxpreset on a channel that already has that plugin only
+        changes its sound. One undo step; stop playback first. Needs a LYNX build with channel.load_file
+        (calvinw/LYNX-SHARE remote-api-ui)."""
         _need("channel.load_file", "load sounds")
+        if sound.strip().lower() == "selected":
+            picked = selected_sound()
+            if not picked["selected"] or picked["kind"] in ("folder", "none", "other"):
+                raise LynxError("nothing loadable is selected in LYNX's Browser (select a sample or preset file "
+                                f"there first; selected: {picked['kind']})", "invalid")
+            sound = picked["sound"]
         path, bank, program = library.parse_sound(sound)
         args: dict[str, Any] = {"path": str(Path(path).expanduser())}
         if bank is not None:
@@ -730,6 +743,16 @@ def build_app() -> MCPServer:
             args["name"] = name
         r = client.write("channel.load_file", args, observed=s)
         return {"channel": r["channelId"], "index": r["channel"], "name": r["name"], "kind": r["kind"]}
+
+    @mcp.tool()
+    def selected_sound() -> dict:
+        """What the user has highlighted in LYNX's Browser window: {"selected", "sound" (the path, usable with
+        load_sound), "name", "kind": sample | soundfont | preset | plugin | folder | other | none}. Lets the user
+        pick a sound by ear in the Browser and say "use this one". Needs a LYNX build with browser.selection
+        (calvinw/LYNX-SHARE remote-api-ui)."""
+        _need("browser.selection", "read the Browser's selection")
+        r = client.call("browser.selection")
+        return {"selected": r["selected"], "sound": r["path"], "name": r["name"], "kind": r["kind"]}
 
     @mcp.tool()
     def save_preset(channel: Ref, name: str | None = None, path: str | None = None) -> dict:
@@ -757,7 +780,8 @@ def build_app() -> MCPServer:
         guard (expectedProjectId/Epoch/Revision) is filled in from a fresh status for edits. Raw units: ticks,
         indices, normalized values."""
         read_only = {"api.describe", "status", "changes", "session.inspect", "device.state", "pattern.notes",
-                     "plugin.inspect", "effect.catalog", "instrument.catalog", "playlist.inspect", "transport.stop"}
+                     "plugin.inspect", "effect.catalog", "instrument.catalog", "playlist.inspect", "transport.stop",
+                     "browser.selection"}
         if op == "project.read" or op == "project.edit":
             raise LynxError("use the other tools; whole-document reads and edits are not exposed raw", "invalid")
         return client.call(op, args) if op in read_only else client.write(op, args)

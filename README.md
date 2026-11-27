@@ -115,6 +115,7 @@ report steps).
 | Reading | `get_project_state`, `get_notes`, `list_instruments` |
 | Channels | `add_channel`, `set_channel`, `delete_channel` |
 | Plugin sounds | `plugin_params`, `set_plugin_params` |
+| Sounds | `find_sounds`, `load_sound`, `selected_sound`, `save_preset` (loading/saving need a `remote-api-ui` build) |
 | Patterns and notes | `add_pattern`, `rename_pattern`, `delete_pattern`, `write_notes`, `clear_notes` |
 | Playlist and mixer | `place_pattern`, `delete_clip`, `set_tempo`, `set_mixer_track` |
 | Transport | `play`, `pause`, `stop`, `transport_status`, `select` |
@@ -128,8 +129,11 @@ With an official release, five things stay manual because the Remote Control API
 `save_project`, `new_project`, `pause`, `play(from_position=...)` and `select(channel=..., piano_roll=True)` say so
 when called; everything else works. `select` can still change the current pattern and the mode, as an undo step.
 
-Not possible through the API yet: shaping the built-in Synth's sound, loading samples, editing while playing, and
-setting a plugin parameter from text such as "800 Hz".
+Not possible through an official release's API yet: shaping the built-in Synth's sound, loading samples, editing
+while playing, and setting a plugin parameter from text such as "800 Hz". A build of calvinw/LYNX-SHARE's
+`remote-api-ui` branch adds loading sounds (`load_sound`, including the Browser's selection via `selected_sound`),
+saving plugin presets, and writing notes while playing (`write_notes` / `clear_notes`; other edits still need a
+stop).
 
 [docs/REMOTE_API.md](docs/REMOTE_API.md) maps each tool to the API operations behind it and collects what we learned
 about plugin parameters (Serum 2's 2,600 parameters, menu steps, AU vs VST3, renamed macros).
@@ -147,7 +151,8 @@ The app's own output from `lynx_launch` goes to `$TMPDIR/lynx-share-mcp-app.log`
 ## Troubleshooting
 
 - **"Remote Control is not on"**: turn on Settings > General > Remote control, or ask the agent to call `lynx_launch`.
-- **"stop playback ..."**: the API refuses edits while playing; stop first.
+- **"stop playback ..."**: the API refuses edits while playing; stop first (a `remote-api-ui` build lets
+  `write_notes` / `clear_notes` through).
 - **"Project changed since it was read"**: someone edited in the window in between; the agent reads again and retries.
 - **A menu parameter is refused ("did not retain")**: the plugin did not accept a value between its steps; use the
   VST3 version of the plugin, which reports them.
@@ -165,7 +170,8 @@ LYNX_BIN=../LYNX-SHARE/build/LYNX_artefacts/Release/LYNX.app/Contents/MacOS/LYNX
 LYNX_BIN=../LYNX-SHARE/build/LYNX_artefacts/Release/LYNX .venv/bin/pytest -v                           # Linux
 ```
 
-With a stock build, the test of save, pause and select is skipped; with a `remote-api-ui` build all four run.
+With a stock build, the tests of the `remote-api-ui` additions (save, pause, select; notes while playing; the
+Browser selection) are skipped; with a `remote-api-ui` build they all run.
 
 ## License
 

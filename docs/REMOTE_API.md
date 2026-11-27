@@ -39,7 +39,7 @@ Code: [`src/lynx_share_mcp/remote.py`](../src/lynx_share_mcp/remote.py).
 | `get_project_state` | `session.inspect`, `playlist.inspect` |
 | `get_notes` | `pattern.notes` (paged, 256 at a time) |
 | `list_instruments` | `instrument.catalog` |
-| `write_notes`, `clear_notes` | `pattern.notes`, then `pattern.replace_notes` with the whole pattern; every note needs all 19 fields, and the server fills in LYNX's defaults |
+| `write_notes`, `clear_notes` | `pattern.notes`, then `pattern.replace_notes` with the whole pattern; every note needs all 19 fields, and the server fills in LYNX's defaults. On a build with `capabilities.notesWhilePlaying`* this works while playing |
 | `add_channel` | `instrument.catalog` (prefers VST3, then CLAP, then AU), `channel.create` |
 | `set_channel` | `channel.set` (volume, pan, mute); `project.edit` for the name and mixer track |
 | `delete_channel`, `delete_pattern` | `project.read` + `project.edit`, renumbering note channels and clip patterns/channels in the same transaction; refused for projects with automations, extra arrangements or grooves |
@@ -51,6 +51,9 @@ Code: [`src/lynx_share_mcp/remote.py`](../src/lynx_share_mcp/remote.py).
 | `play`, `stop`, `pause` | `transport.play`, `transport.stop`, `transport.pause`* |
 | `select` | `ui.select`*; on a stock build, `project.edit` of `/currentPattern` and `/mode` (an undo step) |
 | `save_project`, `new_project` | `project.save`*, `project.new`* |
+| `find_sounds` | none: reads LYNX's Browser and SoundFont index files in its settings folder |
+| `load_sound`, `save_preset` | `channel.load_file`*, `channel.save_preset`* |
+| `selected_sound`, `load_sound(sound="selected")` | `browser.selection`*, then `channel.load_file`* |
 | `undo`, `redo` | `history.undo`, `history.redo` |
 | `remote_call` | any operation; edits get a fresh guard. `project.read` and `project.edit` are not exposed raw |
 

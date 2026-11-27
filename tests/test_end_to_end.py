@@ -219,3 +219,59 @@ def test_ui_hooks_save_pause_select(lynx_profile, tmp_path):
     run_session(lynx_profile, body)
     if missing:
         pytest.skip("this LYNX build has no remote-api-ui additions (stock release)")
+
+
+def test_notes_while_playing(lynx_profile):
+    """remote-api-ui: write_notes / clear_notes go through while the transport runs (the notesWhilePlaying
+    capability); other edits are still refused until stop."""
+    missing = []
+
+    async def body(call):
+        caps = (await call("remote_call", op="status"))["capabilities"]
+        if not caps.get("notesWhilePlaying"):
+            missing.append(True)
+            return
+        ch = (await call("add_channel", name="Lead", instrument="Synth"))["channel"]
+        pat = (await call("add_pattern", name="Loop", bars=1))["pattern"]
+        await call("write_notes", pattern=pat, channel=ch, notes=[{"position": 0, "length": 1, "key": 60}])
+        assert (await call("play", mode="pattern", pattern=pat))["state"] == "playing"
+        time.sleep(0.3)
+        r = await call("write_notes", pattern=pat, channel=ch,
+                       notes=[{"position": b, "length": 0.5, "key": 60 + 2 * b} for b in range(4)])
+        assert r["total_notes"] == 4, r
+        assert (await call("transport_status"))["state"] == "playing"  # the loop kept running
+        assert [n["key"] for n in (await call("get_notes", pattern=pat))["notes"]] == [60, 62, 64, 66]
+        assert (await call("clear_notes", pattern=pat))["remaining"] == 0
+        with pytest.raises(RuntimeError, match="(?i)stop"):
+            await call("rename_pattern", pattern=pat, name="Busy")  # not a note edit: still needs a stop
+        await call("stop")
+        await call("undo")  # the clear is one undo step
+        assert len((await call("get_notes", pattern=pat))["notes"]) == 4
+
+    run_session(lynx_profile, body)
+    if missing:
+        pytest.skip("this LYNX build cannot edit notes while playing (no notesWhilePlaying capability)")
+
+
+def test_browser_selection(lynx_profile):
+    """remote-api-ui: selected_sound reports the Browser's selection (nothing is selected in a fresh window), and
+    load_sound("selected") refuses cleanly when nothing loadable is selected."""
+    missing = []
+
+    async def body(call):
+        try:
+            picked = await call("selected_sound")
+        except RuntimeError as e:
+            if "browser.selection" in str(e):
+                missing.append(True)
+                return
+            raise
+        assert set(picked) == {"selected", "sound", "name", "kind"}, picked
+        assert picked["kind"] in {"sample", "soundfont", "preset", "plugin", "folder", "other", "none"}
+        if picked["kind"] in ("folder", "other", "none"):
+            with pytest.raises(RuntimeError, match="nothing loadable"):
+                await call("load_sound", sound="selected")
+
+    run_session(lynx_profile, body)
+    if missing:
+        pytest.skip("this LYNX build has no browser.selection (stock release)")

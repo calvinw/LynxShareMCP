@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-11-26)
 
+- `write_notes` and `clear_notes` work while LYNX plays, on a build whose status reports the `notesWhilePlaying`
+  capability (calvinw/LYNX-SHARE remote-api-ui): notes change inside a running loop, one undo step each.
+- `selected_sound` reports the file highlighted in LYNX's Browser; `load_sound(sound="selected")` loads it, so the
+  user can pick a sample by ear and say "use this one". Needs `browser.selection` (remote-api-ui).
+- `find_sounds` searches the sounds LYNX can load (its Browser index: samples, FL synth presets, SoundFont
+  presets, saved plugin presets); `load_sound` puts one on a channel. Needs `channel.load_file` (remote-api-ui).
 - `save_preset` saves a channel's hosted plugin (e.g. Serum 2) as a `.lynxpreset`; `load_sound` loads one back;
   `find_sounds kind="plugin"` lists them. Needs a LYNX build with `channel.save_preset` (calvinw/LYNX-SHARE
   remote-api-ui).
