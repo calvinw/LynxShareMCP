@@ -64,9 +64,11 @@ How the project works:
 - Every edit tool is one undo step; the user can undo it with Cmd+Z (Ctrl+Z on Linux).
 
 Limits of this API:
-- Edits are refused while LYNX is playing: call stop first. Exception: write_notes and clear_notes work while it
-  plays on a LYNX whose status reports the notesWhilePlaying capability (calvinw/LYNX-SHARE remote-api-ui), so
-  notes can be changed inside a running loop.
+- Edits are refused while LYNX is playing: call stop first. Exceptions on calvinw/LYNX-SHARE remote-api-ui
+  builds (status capabilities): write_notes / clear_notes (notesWhilePlaying), set_track (tracksWhilePlaying),
+  and set_channel / set_mixer_track volume, pan and mute (levelsWhilePlaying) work while it plays.
+- Playlist tracks have an on/off switch (get_project_state "tracks"[i].muted); set_track switches it (and solos).
+  To audition alternatives stacked on tracks, switch tracks rather than muting clips.
 - An edit is refused when the project changed since it was read (code "changed"): read again and redo the plan.
 - An "uncertain" error means the edit may have happened: read the project before doing anything else.
 - A stock LYNX SHARE release cannot save, pause, play from a position, select a channel or open the piano roll
@@ -303,8 +305,9 @@ def build_app() -> MCPServer:
     def get_project_state() -> dict:
         """The whole project: ppq, bpm, meter, song/pattern mode, the current pattern, channels (channelId, name,
         instrument, mixer track, volume 0..1, pan -1..1, muted), patterns (patternId, name, length, note count),
-        playlist clips (clipId, kind, pattern index, track, start, length) and mixer tracks. Positions and lengths
-        here are raw ticks."""
+        playlist clips (clipId, kind, pattern index, track, start, length), playlist tracks (index, name, muted:
+        the track header's switch - a muted track's clips are silent) and mixer tracks. Positions and lengths here
+        are raw ticks."""
         s = _session()
         pl = client.call("playlist.inspect", {"limit": 250})
         clips = [{k: c[k] for k in ("clipId", "kind", "pattern", "channel", "track", "start", "length", "offset",
@@ -313,7 +316,9 @@ def build_app() -> MCPServer:
                 "barTicks": s["barTicks"], "mode": "song" if s["songMode"] else "pattern",
                 "currentPattern": s["currentPattern"], "playing": s["playing"], "project": s["project"],
                 "channels": s["channels"], "patterns": s["patterns"], "clips": clips,
-                "clipsTotal": pl["totalClips"], "playlistTracks": len(pl["tracks"]), "mixer": s["mixer"]}
+                "clipsTotal": pl["totalClips"], "playlistTracks": len(pl["tracks"]),
+                "tracks": [{"index": t["index"], "name": t["name"], "muted": t["muted"]} for t in pl["tracks"]],
+                "mixer": s["mixer"]}
 
     @mcp.tool()
     def get_notes(pattern: Ref, unit: Unit = "beats", channel: Ref | None = None) -> dict:
@@ -575,6 +580,39 @@ def build_app() -> MCPServer:
         """Change mixer track `track` (0 = master): volume 0..1, pan -1..1, muted, solo."""
         client.write("mixer.set", {"index": track, "volume": volume, "pan": pan, "muted": muted, "solo": solo})
         return {"track": track}
+
+    @mcp.tool()
+    def set_track(track: int | list[int], muted: bool | None = None, solo: bool | None = None,
+                  name: str | None = None) -> dict:
+        """Switch playlist track(s) on or off - the track header's mute switch - or rename one. `track` is a
+        0-based playlist track index (the user's "track 3" is index 2) or a list of them. muted=True silences a
+        track's clips, False turns it back on. solo=True: only these tracks play (every other track with clips is
+        muted); solo=False turns all tracks back on. name renames (a single track). One undo step. Works while
+        playing on a LYNX whose status reports tracksWhilePlaying. Needs playlist.tracks (calvinw/LYNX-SHARE
+        remote-api-ui); a stock release can only show the switches (get_project_state "tracks")."""
+        _need("playlist.tracks", "switch playlist tracks on or off")
+        wanted = [track] if isinstance(track, int) else list(track)
+        if not wanted or any(t < 0 for t in wanted):
+            raise LynxError("track must be a 0-based index or a list of them", "invalid")
+        if name is not None and len(wanted) != 1:
+            raise LynxError("give one track to rename", "invalid")
+        s = _session()
+        edits: dict[int, dict] = {t: {"index": t} for t in wanted}
+        if solo is not None:
+            pl = client.call("playlist.inspect", {"limit": 1000})
+            used = {c["track"] for c in pl["clips"]} | {t["index"] for t in pl["tracks"]}
+            for t in used | set(wanted):
+                edits.setdefault(t, {"index": t})["muted"] = (t not in wanted) if solo else False
+        elif muted is not None:
+            for t in wanted:
+                edits[t]["muted"] = muted
+        if name is not None:
+            edits[wanted[0]]["name"] = name
+        entries = [e for e in edits.values() if len(e) > 1]
+        if not entries:
+            raise LynxError("give muted, solo or name", "invalid")
+        r = client.write("playlist.tracks", {"tracks": sorted(entries, key=lambda e: e["index"])}, observed=s)
+        return {"tracks": r["tracks"], "while_playing": r.get("whilePlaying", False)}
 
     # ---- transport ------------------------------------------------------------------------------------------
     def _extended() -> bool:

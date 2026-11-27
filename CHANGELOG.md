@@ -2,6 +2,11 @@
 
 ## 0.3.0 (2026-11-26)
 
+- `set_track` switches playlist tracks on/off (the header's mute switch), solos them or renames one; it works while
+  playing. `get_project_state` lists the tracks with their switches. `set_channel` / `set_mixer_track` volume, pan
+  and mute work while playing too. Needs `playlist.tracks` / the `tracksWhilePlaying` and `levelsWhilePlaying`
+  capabilities (calvinw/LYNX-SHARE remote-api-ui).
+
 - `write_notes` and `clear_notes` work while LYNX plays, on a build whose status reports the `notesWhilePlaying`
   capability (calvinw/LYNX-SHARE remote-api-ui): notes change inside a running loop, one undo step each.
 - `selected_sound` reports the file highlighted in LYNX's Browser; `load_sound(sound="selected")` loads it, so the

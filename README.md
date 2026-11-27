@@ -117,7 +117,7 @@ report steps).
 | Plugin sounds | `plugin_params`, `set_plugin_params` |
 | Sounds | `find_sounds`, `load_sound`, `selected_sound`, `save_preset` (loading/saving need a `remote-api-ui` build) |
 | Patterns and notes | `add_pattern`, `rename_pattern`, `delete_pattern`, `write_notes`, `clear_notes` |
-| Playlist and mixer | `place_pattern`, `delete_clip`, `set_tempo`, `set_mixer_track` |
+| Playlist and mixer | `place_pattern`, `delete_clip`, `set_track` (track on/off, solo, name; `remote-api-ui`), `set_tempo`, `set_mixer_track` |
 | Transport | `play`, `pause`, `stop`, `transport_status`, `select` |
 | Project | `save_project`, `new_project`, `undo`, `redo`, `remote_call` (any Remote Control operation, e.g. `effect.load`) |
 

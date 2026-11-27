@@ -47,6 +47,7 @@ Code: [`src/lynx_share_mcp/remote.py`](../src/lynx_share_mcp/remote.py).
 | `set_plugin_params` | `plugin.inspect`, `plugin.parameters_set` (each entry needs `expectedValue`) |
 | `add_pattern`, `rename_pattern` | `pattern.create`, `pattern.set` |
 | `place_pattern`, `delete_clip` | `playlist.edit` |
+| `set_track` | `playlist.inspect` (for solo), `playlist.tracks`* |
 | `set_tempo`, `set_mixer_track` | `tempo.set`, `mixer.set` |
 | `play`, `stop`, `pause` | `transport.play`, `transport.stop`, `transport.pause`* |
 | `select` | `ui.select`*; on a stock build, `project.edit` of `/currentPattern` and `/mode` (an undo step) |

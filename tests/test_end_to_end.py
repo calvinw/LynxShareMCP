@@ -275,3 +275,38 @@ def test_browser_selection(lynx_profile):
     run_session(lynx_profile, body)
     if missing:
         pytest.skip("this LYNX build has no browser.selection (stock release)")
+
+
+def test_track_switches(lynx_profile):
+    """remote-api-ui: set_track mutes / solos / renames playlist tracks, also while playing; channel mute while
+    playing (levelsWhilePlaying)."""
+    missing = []
+
+    async def body(call):
+        caps = (await call("remote_call", op="status"))["capabilities"]
+        if not caps.get("tracksWhilePlaying"):
+            missing.append(True)
+            return
+        ch = (await call("add_channel", name="Tone", instrument="Synth"))["channel"]
+        pat = (await call("add_pattern", name="T", bars=1))["pattern"]
+        await call("write_notes", pattern=pat, channel=ch, notes=[{"position": 0, "length": 1, "key": 60}])
+        for t in (0, 1, 2):
+            await call("place_pattern", pattern=pat, track=t, position=0)
+        await call("set_track", track=1, muted=True, name="Alt")
+        tracks = {t["index"]: t for t in (await call("get_project_state"))["tracks"]}
+        assert tracks[1]["muted"] and tracks[1]["name"] == "Alt" and not tracks[0]["muted"]
+        await call("play", mode="song", from_position=0)
+        r = await call("set_track", track=2, solo=True)
+        assert r["while_playing"], r
+        tracks = {t["index"]: t for t in (await call("get_project_state"))["tracks"]}
+        assert tracks[0]["muted"] and tracks[1]["muted"] and not tracks[2]["muted"]
+        await call("set_channel", channel=ch, muted=True)  # levels while playing
+        assert (await call("transport_status"))["state"] == "playing"
+        await call("set_track", track=[0], solo=False)
+        tracks = {t["index"]: t for t in (await call("get_project_state"))["tracks"]}
+        assert not any(tracks[i]["muted"] for i in (0, 1, 2))
+        await call("stop")
+
+    run_session(lynx_profile, body)
+    if missing:
+        pytest.skip("this LYNX build cannot switch playlist tracks (no tracksWhilePlaying capability)")
