@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.3.0 (2026-11-26)
+## 0.3.0 (2026-11-27)
+
+- Fix: `set_track` and `set_channel` level changes take the revision guard right before the write and retry once
+  when the project moved in between (e.g. playback or the user touched the window), instead of failing with
+  "changed".
 
 - `set_track` switches playlist tracks on/off (the header's mute switch), solos them or renames one; it works while
   playing. `get_project_state` lists the tracks with their switches. `set_channel` / `set_mixer_track` volume, pan
