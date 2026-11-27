@@ -596,22 +596,34 @@ def build_app() -> MCPServer:
             raise LynxError("track must be a 0-based index or a list of them", "invalid")
         if name is not None and len(wanted) != 1:
             raise LynxError("give one track to rename", "invalid")
-        s = _session()
-        edits: dict[int, dict] = {t: {"index": t} for t in wanted}
-        if solo is not None:
-            pl = client.call("playlist.inspect", {"limit": 1000})
-            used = {c["track"] for c in pl["clips"]} | {t["index"] for t in pl["tracks"]}
-            for t in used | set(wanted):
-                edits.setdefault(t, {"index": t})["muted"] = (t not in wanted) if solo else False
-        elif muted is not None:
-            for t in wanted:
-                edits[t]["muted"] = muted
-        if name is not None:
-            edits[wanted[0]]["name"] = name
-        entries = [e for e in edits.values() if len(e) > 1]
-        if not entries:
-            raise LynxError("give muted, solo or name", "invalid")
-        r = client.write("playlist.tracks", {"tracks": sorted(entries, key=lambda e: e["index"])}, observed=s)
+        def plan() -> list[dict]:
+            edits: dict[int, dict] = {t: {"index": t} for t in wanted}
+            if solo is not None:
+                pl = client.call("playlist.inspect", {"limit": 1000})
+                used = {c["track"] for c in pl["clips"]} | {t["index"] for t in pl["tracks"]}
+                for t in used | set(wanted):
+                    edits.setdefault(t, {"index": t})["muted"] = (t not in wanted) if solo else False
+            elif muted is not None:
+                for t in wanted:
+                    edits[t]["muted"] = muted
+            if name is not None:
+                edits[wanted[0]]["name"] = name
+            entries = [e for e in edits.values() if len(e) > 1]
+            if not entries:
+                raise LynxError("give muted, solo or name", "invalid")
+            return sorted(entries, key=lambda e: e["index"])
+
+        # Track switches are idempotent: when the project moved on between the read and the write (a plugin that
+        # just loaded publishing its state, a click in the window), read again and send the same switches.
+        for attempt in range(3):
+            entries = plan()
+            s = _session()  # the guard is taken right before the write
+            try:
+                r = client.write("playlist.tracks", {"tracks": entries}, observed=s)
+                break
+            except LynxError as e:
+                if e.code != "changed" or attempt == 2:
+                    raise
         return {"tracks": r["tracks"], "while_playing": r.get("whilePlaying", False)}
 
     # ---- transport ------------------------------------------------------------------------------------------
