@@ -436,8 +436,18 @@ def build_app() -> MCPServer:
         s = _session()
         ch = _channel(s, channel)
         if volume is not None or pan is not None or muted is not None:
-            client.write("channel.set", {"index": ch["index"], "volume": volume, "pan": pan, "muted": muted},
-                         observed=s)
+            # Levels are idempotent: when the project moved on between the read and the write (a plugin that just
+            # loaded publishing its state, a click in the window), read again and send the same values.
+            for attempt in range(3):
+                try:
+                    client.write("channel.set", {"index": ch["index"], "volume": volume, "pan": pan, "muted": muted},
+                                 observed=s)
+                    break
+                except LynxError as e:
+                    if e.code != "changed" or attempt == 2:
+                        raise
+                    s = _session()
+                    ch = _channel(s, ch["channelId"])
         if name is not None or mixer_track is not None:
             doc, snap = client.read_project()
             patch = []
