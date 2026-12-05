@@ -325,3 +325,41 @@ def test_track_switches(lynx_profile):
     run_session(lynx_profile, body)
     if missing:
         pytest.skip("this LYNX build cannot switch playlist tracks (no tracksWhilePlaying capability)")
+
+
+def test_variations_and_effects(lynx_profile):
+    """clone_pattern, replace_instrument, and effects on mixer tracks: list, add, read, set, remove."""
+    async def body(call):
+        ch = (await call("add_channel", instrument="Synth", name="Keys"))["channel"]
+        pat = (await call("add_pattern", name="Keys A"))["pattern"]
+        await call("write_notes", pattern=pat, channel=ch, notes=[{"position": 0, "length": 1, "note": "C4"},
+                                                                   {"position": 1, "length": 1, "note": "E4"}])
+        b = await call("clone_pattern", pattern="Keys A", name="Keys B")
+        assert b["name"] == "Keys B" and b["copied_from"] == "Keys A"
+        assert [n["note"] for n in (await call("get_notes", pattern="Keys B"))["notes"]] == ["C4", "E4"]
+
+        r = await call("replace_instrument", channel="Keys", instrument="3x Osc")
+        assert r["channel"] == ch and r["instrument"] == "3x Osc"
+        assert len((await call("get_notes", pattern="Keys A"))["notes"]) == 2  # the notes stay
+
+        names = {e["name"] for e in (await call("list_effects"))["effects"]}
+        assert {"Reeverb 2", "Fruity Limiter"} <= names
+        mix = next(c["mixer"] for c in (await call("get_project_state", detail="full"))["channels"] if c["channelId"] == ch)
+        added = await call("add_effect", mixer_track=mix, effect="Reeverb 2")
+        slot = added["slot"]
+        fx = (await call("get_effects", mixer_track=mix))["mixer_tracks"]
+        assert fx and any(e["slot"] == slot and e["name"] == "Reeverb 2" for e in fx[0]["effects"]), fx
+        params = (await call("plugin_params", mixer_track=mix, slot=slot))["parameters"]
+        assert params
+        p = next(q for q in params if not q.get("read_only") and "steps" not in q)
+        changed = await call("set_plugin_params", mixer_track=mix, slot=slot, values={p["name"]: 0.25})
+        assert abs(changed["changed"][0]["value"] - 0.25) < 0.02, changed
+        await call("remove_effect", mixer_track=mix, slot=slot)
+        assert not (await call("get_effects", mixer_track=mix))["mixer_tracks"]
+
+        with pytest.raises(RuntimeError, match="unknown effect"):
+            await call("add_effect", mixer_track=mix, effect="No Such Effect")
+        with pytest.raises(RuntimeError, match="either channel"):
+            await call("plugin_params", channel=ch, mixer_track=mix, slot=0)
+
+    run_session(lynx_profile, body)

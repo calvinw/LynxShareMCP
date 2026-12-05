@@ -177,9 +177,36 @@ def _instrument(name: str) -> dict:
     raise LynxError(f"unknown instrument {name!r}; see list_instruments", "invalid")
 
 
-def _plugin_target(s: dict, channel: Ref) -> dict:
+def _plugin_target(s: dict, channel: Ref | None, mixer_track: int | None = None, slot: int | None = None) -> dict:
+    """A channel's plugin instrument, or the effect in `slot` of mixer track `mixer_track`."""
+    if mixer_track is not None or slot is not None:
+        if channel is not None or mixer_track is None or slot is None:
+            raise LynxError("give either channel, or mixer_track and slot (an effect; see get_effects)", "invalid")
+        return {"kind": "effect", "mixerIndex": mixer_track, "effectIndex": slot}
+    if channel is None:
+        raise LynxError("give channel (its plugin instrument), or mixer_track and slot (an effect)", "invalid")
     ch = _channel(s, channel)
     return {"kind": "instrument", "channelIndex": ch["index"]}
+
+
+def _effect(name: str) -> dict:
+    """The effect.catalog entry named `name` (exact, then case-insensitive; LYNX's own effects first, then VST3)."""
+    cat, offset = [], 0
+    while True:
+        page = client.call("effect.catalog", {"query": name, "offset": offset, "limit": 512})
+        cat += page["effects"]
+        if "nextOffset" not in page:
+            break
+        offset = page["nextOffset"]
+    for match in (lambda e: e["name"] == name, lambda e: e["name"].lower() == name.lower()):
+        found = [e for e in cat if match(e)]
+        if found:
+            order = {"native": 0, "VST3": 1, "CLAP": 2, "AudioUnit": 3}
+            return sorted(found, key=lambda e: order.get(e.get("format") or e["type"], 4))[0]
+    if cat:
+        raise LynxError(f"unknown effect {name!r}; did you mean one of: "
+                        + ", ".join(sorted({e['name'] for e in cat})[:20]), "invalid")
+    raise LynxError(f"unknown effect {name!r}; see list_effects", "invalid")
 
 
 def _all_params(target: dict) -> tuple[dict, list[dict]]:
@@ -677,16 +704,83 @@ def build_app() -> MCPServer:
 
     # ---- plugin sounds --------------------------------------------------------------------------------------
     @mcp.tool()
-    def plugin_params(channel: Ref, search: str | None = None, include_midi_cc: bool = False,
-                      limit: int = 80) -> dict:
-        """The parameters of `channel`'s plugin instrument (e.g. Serum 2): index, name, value (normalized 0..1),
+    def replace_instrument(channel: Ref, instrument: str, name: str | None = None) -> dict:
+        """Give `channel` another instrument (a name from list_instruments, e.g. "Serum 2", "3x Osc") and keep its
+        notes, index, mixer track and identity - to try another sound on the same part. name: rename it too."""
+        s = _session()
+        ch = _channel(s, channel)
+        inst = _instrument(instrument)
+        client.write("instrument.replace", {"instrumentId": inst["instrumentId"], "channelIndex": ch["index"],
+                                            **({"name": name} if name else {})}, observed=s)
+        now = _session()["channels"][ch["index"]]
+        return {"channel": now["channelId"], "index": now["index"], "name": now["name"], "instrument": inst["name"],
+                "format": inst.get("format")}
+
+    @mcp.tool()
+    def list_effects(query: str | None = None) -> dict:
+        """The effects a mixer track can hold: LYNX's own (type native, e.g. "Reeverb 2", "Fruity Delay 3",
+        "Parametric EQ", "Fruity Limiter", "Compressor") and scanned plugins. add_effect takes a name from here.
+        query: filter by name or maker."""
+        found, offset = [], 0
+        while True:
+            page = client.call("effect.catalog", {**({"query": query} if query else {}), "offset": offset, "limit": 512})
+            found += page["effects"]
+            if "nextOffset" not in page:
+                break
+            offset = page["nextOffset"]
+        return {"effects": [{"name": e["name"], "type": e["type"], **({"format": e["format"]} if e.get("format") else {}),
+                             **({"manufacturer": e["manufacturer"]} if e.get("manufacturer") else {})} for e in found]}
+
+    @mcp.tool()
+    def get_effects(mixer_track: int | None = None) -> dict:
+        """The effects on mixer tracks, by track: slot, name, type (native or hosted), parameter count. Their
+        parameters: plugin_params(mixer_track=..., slot=...). mixer_track: only that track."""
+        s = _session()
+        devices = client.call("plugin.inspect", {})["devices"]
+        names = {m["index"]: m["name"] for m in s["mixer"]}
+        tracks: dict[int, list] = {}
+        for d in devices:
+            t = d["target"]
+            if t.get("kind") != "effect" or (mixer_track is not None and t["mixerIndex"] != mixer_track):
+                continue
+            tracks.setdefault(t["mixerIndex"], []).append(
+                {"slot": t["effectIndex"], "name": d.get("name"), "type": d.get("type"),
+                 "parameters": d.get("parameterCount"), **({} if d.get("available", True) else {"available": False})})
+        return {"mixer_tracks": [{"mixer_track": m, "name": names.get(m, ""), "effects": fx}
+                                 for m, fx in sorted(tracks.items())]}
+
+    @mcp.tool()
+    def add_effect(mixer_track: int, effect: str, slot: int | None = None) -> dict:
+        """Put `effect` (a name from list_effects, e.g. "Reeverb 2") on mixer track `mixer_track` (0 =
+        master; a channel's track is its "mixer" in get_project_state). slot: where in the chain (default: last).
+        Returns its slot, for plugin_params / set_plugin_params(mixer_track=..., slot=...)."""
+        s = _session()
+        if not 0 <= mixer_track < len(s["mixer"]):
+            raise LynxError(f"no mixer track {mixer_track} (there are {len(s['mixer'])})", "invalid")
+        fx = _effect(effect)
+        r = client.write("effect.load", {"mixerIndex": mixer_track, "effectId": fx["effectId"],
+                                         **({"effectIndex": slot} if slot is not None else {})}, observed=s)
+        return {"mixer_track": mixer_track, "slot": r["target"]["effectIndex"], "effect": fx["name"], "type": fx["type"]}
+
+    @mcp.tool()
+    def remove_effect(mixer_track: int, slot: int) -> dict:
+        """Remove the effect in `slot` of mixer track `mixer_track` (see get_effects)."""
+        s = _session()
+        client.write("effect.remove", {"mixerIndex": mixer_track, "effectIndex": slot}, observed=s)
+        return {"removed": True, "mixer_track": mixer_track, "slot": slot}
+
+    @mcp.tool()
+    def plugin_params(channel: Ref | None = None, search: str | None = None, include_midi_cc: bool = False,
+                      limit: int = 80, mixer_track: int | None = None, slot: int | None = None) -> dict:
+        """The parameters of `channel`'s plugin instrument (e.g. Serum 2), or of the effect in `slot` of
+        `mixer_track` (see get_effects; LYNX's own effects too): index, name, value (normalized 0..1),
         display (what it means, e.g. "425" Hz, "MG Low 12", "On"), steps (for switches/menus).
 
         search: words that must all appear in the name, case-insensitive (e.g. "filter 1", "env 1", "macro",
         "A uni"); a | separates alternatives ("cutoff|freq"). Serum 2 has ~2600 parameters, most of them per-MIDI-CC
         mappings that include_midi_cc=False hides."""
         s = _session()
-        info, params = _all_params(_plugin_target(s, channel))
+        info, params = _all_params(_plugin_target(s, channel, mixer_track, slot))
         if not include_midi_cc:
             params = [p for p in params if not re.match(r"CC\d+ ", p["name"])]
         if search:
@@ -698,12 +792,14 @@ def build_app() -> MCPServer:
                 **({"truncated": True} if len(rows) > limit else {})}
 
     @mcp.tool()
-    def set_plugin_params(channel: Ref, values: dict[str, float]) -> dict:
-        """Set parameters of `channel`'s plugin instrument as ONE undo step. values: {parameter name or index:
+    def set_plugin_params(values: dict[str, float], channel: Ref | None = None, mixer_track: int | None = None,
+                          slot: int | None = None) -> dict:
+        """Set parameters of `channel`'s plugin instrument, or of the effect in `slot` of `mixer_track`, as ONE
+        undo step. values: {parameter name or index:
         normalized value 0..1}, e.g. {"Filter 1 On": 1, "Filter 1 Freq": 0.3, "Macro 1": 0.7}. A parameter with
         steps snaps to the nearest one. Returns each parameter's new display value. Refused while playing."""
         s = _session()
-        target = _plugin_target(s, channel)
+        target = _plugin_target(s, channel, mixer_track, slot)
         info, params = _all_params(target)
         by_name: dict[str, list[dict]] = {}
         for p in params:
@@ -744,6 +840,15 @@ def build_app() -> MCPServer:
         r = client.write("pattern.create", {"name": name, "lengthTicks": bars * s["barTicks"] if bars else None},
                          observed=s)
         return {"pattern": r["patternId"], "index": r["index"], "name": r["name"]}
+
+    @mcp.tool()
+    def clone_pattern(pattern: Ref, name: str | None = None) -> dict:
+        """Copy `pattern` (id, name or index) with all its notes, right after it - the start of a variation.
+        name: the copy's name (default: LYNX's). It becomes the current pattern; patterns after it shift by one."""
+        s = _session()
+        src = _pattern(s, pattern)
+        r = client.write("pattern.clone", {"index": src["index"], **({"name": name} if name else {})}, observed=s)
+        return {"pattern": r["patternId"], "index": r["index"], "name": r["name"], "copied_from": src["name"]}
 
     @mcp.tool()
     def rename_pattern(pattern: Ref, name: str) -> dict:
