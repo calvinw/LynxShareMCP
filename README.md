@@ -112,14 +112,15 @@ report steps).
 | Group | Tools |
 |---|---|
 | App | `lynx_launch`, `lynx_status` |
-| Reading | `get_project_state`, `get_notes`, `list_instruments` |
-| Channels | `add_channel`, `set_channel`, `delete_channel` |
-| Plugin sounds | `plugin_params`, `set_plugin_params` |
+| Reading | `get_project_state` (a summary with the song's form, or `detail="full"`), `get_notes`, `list_instruments` |
+| Music analysis | `analyze_pattern` (key, chords, Roman numerals), `check_bass` (bass notes against the chords) |
+| Channels | `add_channel`, `set_channel`, `replace_instrument`, `delete_channel` |
+| Plugin sounds and effects | `plugin_params`, `set_plugin_params` (a channel's plugin or a mixer effect), `list_effects`, `get_effects`, `add_effect`, `remove_effect` |
 | Sounds | `find_sounds`, `load_sound`, `selected_sound`, `save_preset` (loading/saving need a `remote-api-ui` build) |
-| Patterns and notes | `add_pattern`, `rename_pattern`, `delete_pattern`, `write_notes`, `clear_notes` |
+| Patterns and notes | `add_pattern`, `clone_pattern`, `rename_pattern`, `delete_pattern`, `write_notes` (keys or note names like `"Bb2"`), `clear_notes` |
 | Playlist and mixer | `place_pattern`, `delete_clip`, `set_track` (track on/off, solo, name; `remote-api-ui`), `set_tempo`, `set_mixer_track` |
 | Transport | `play`, `pause`, `stop`, `transport_status`, `select` |
-| Project | `save_project`, `new_project`, `undo`, `redo`, `remote_call` (any Remote Control operation, e.g. `effect.load`) |
+| Project | `save_project`, `new_project`, `undo`, `redo`, `remote_call` (any Remote Control operation) |
 
 Channels and patterns are named by id, name or index. Positions and lengths are in beats by default
 (`unit="ticks"` for raw ticks).

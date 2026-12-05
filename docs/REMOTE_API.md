@@ -43,9 +43,13 @@ Code: [`src/lynx_share_mcp/remote.py`](../src/lynx_share_mcp/remote.py).
 | `add_channel` | `instrument.catalog` (prefers VST3, then CLAP, then AU), `channel.create` |
 | `set_channel` | `channel.set` (volume, pan, mute); `project.edit` for the name and mixer track |
 | `delete_channel`, `delete_pattern` | `project.read` + `project.edit`, renumbering note channels and clip patterns/channels in the same transaction; refused for projects with automations, extra arrangements or grooves |
-| `plugin_params` | `plugin.inspect` (paged) |
+| `plugin_params` | `plugin.inspect` (paged); target a channel's instrument or a mixer effect |
 | `set_plugin_params` | `plugin.inspect`, `plugin.parameters_set` (each entry needs `expectedValue`) |
-| `add_pattern`, `rename_pattern` | `pattern.create`, `pattern.set` |
+| `add_pattern`, `rename_pattern`, `clone_pattern` | `pattern.create`, `pattern.set`, `pattern.clone` |
+| `replace_instrument` | `instrument.catalog`, `instrument.replace` |
+| `list_effects`, `add_effect`, `remove_effect` | `effect.catalog` (LYNX's own effects first, then VST3), `effect.load`, `effect.remove` |
+| `get_effects` | `plugin.inspect` with no target (every device) |
+| `analyze_pattern`, `check_bass` | `pattern.notes` of every pitched pattern (the song's key), then local analysis (`theory.py`) |
 | `place_pattern`, `delete_clip` | `playlist.edit` |
 | `set_track` | `playlist.inspect` (for solo), `playlist.tracks`* |
 | `set_tempo`, `set_mixer_track` | `tempo.set`, `mixer.set` |

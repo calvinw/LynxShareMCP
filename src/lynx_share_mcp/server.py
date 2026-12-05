@@ -17,7 +17,7 @@ from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 
-from . import library
+from . import library, theory
 from .remote import LynxError, RemoteClient
 
 logging.basicConfig(level=os.environ.get("LYNX_MCP_LOG_LEVEL", "INFO").upper(), stream=sys.stderr,
@@ -61,6 +61,9 @@ How the project works:
 - Plugin sounds (e.g. Serum 2) are shaped with plugin_params (search parameters by name) and set_plugin_params.
   Values are normalized 0..1; plugin_params shows what each value means (displayValue, e.g. "425 Hz"). Serum 2's
   Macro 1-8 are usually the most musical controls. A switch or menu parameter (steps > 1) snaps to its steps.
+- Effects live on mixer tracks: list_effects, add_effect(mixer_track, effect), get_effects; their parameters with
+  plugin_params / set_plugin_params(mixer_track=..., slot=...). A channel's mixer track is its "mixer".
+- For a variation, clone_pattern copies a pattern with its notes; replace_instrument tries another sound on a part.
 - A good layout is one channel per pattern (e.g. a "Bass" pattern holding only the bass channel's notes), so the
   sections of a song are built by placing patterns in the playlist (place_pattern), stacked on different tracks.
 - Every edit tool is one undo step; the user can undo it with Cmd+Z (Ctrl+Z on Linux).
@@ -82,9 +85,11 @@ Limits of this API:
 - Do not save after every edit: save_project only when the user asks.
 
 Writing music:
+- analyze_pattern gives a pattern's chords, the song's key and Roman numerals; use it to learn the harmony before
+  writing a part over it.
 - Chords with no bass under them need the root as the lowest note, or the harmony is misheard.
-- Check each bass note against the chord sounding in the same bar (root, third or fifth unless it is a deliberate
-  passing note).
+- After writing a bass line, run check_bass against the chord pattern: every long note should be a chord tone
+  (root, third or fifth); short notes outside the chord are fine as passing notes.
 
 If a call says Remote Control is not on, call lynx_launch (or ask the user to turn on Settings > General >
 Remote control).
@@ -427,6 +432,58 @@ def _compact_note(n: dict, unit: Unit, ppq: int, with_channel: bool) -> dict:
     return out
 
 
+def _theory_notes(s: dict, pattern: Ref, channel: Ref | None) -> tuple[dict, list]:
+    """The unmuted notes of `pattern` (only `channel`'s when given) as theory.Note, and the pattern's row."""
+    p = _pattern(s, pattern)
+    ci = _channel(s, channel)["index"] if channel is not None else None
+    notes = [theory.Note(n["start"], n["length"], n["key"]) for n in _all_notes(p["index"])
+             if not n.get("muted") and (ci is None or n["channel"] == ci)]
+    return p, notes
+
+
+# channels whose notes are drum hits, not pitches: LYNX's drum instruments and sample players (one-shots)
+_DRUMS = {"sampler", "audioClip", "native:0", "native:1", "native:2", "native:3"}
+
+
+def _song_key(s: dict) -> tuple[int, str, float]:
+    """The song's key from every pattern's unmuted notes on pitched channels (not drum or sample channels)."""
+    pitched = {c["index"] for c in s["channels"] if c["instrument"] not in _DRUMS}
+    notes = []
+    for p in s["patterns"]:
+        if p["noteCount"]:
+            notes += [theory.Note(n["start"], n["length"], n["key"]) for n in _all_notes(p["index"])
+                      if not n.get("muted") and n["channel"] in pitched]
+    return theory.detect_key(notes)
+
+
+def _parse_key(key: str) -> tuple[int, str]:
+    """ "Db major", "Bb minor", "Bbm", "F#", "c minor" -> (tonic pitch class, mode)."""
+    m = re.fullmatch(r"\s*([A-Ga-g][#b]?)\s*(m|min|minor|maj|major)?\s*", key)
+    if not m:
+        raise LynxError(f"not a key: {key!r} (e.g. \"Db major\", \"Bb minor\")", "invalid")
+    tonic = note_key(m.group(1)[0].upper() + m.group(1)[1:] + "4") % 12
+    return tonic, "minor" if m.group(2) in ("m", "min", "minor") else "major"
+
+
+def _bar_beat(t: int, bar: int, ppq: int) -> str:
+    beat = (t % bar) / ppq + 1
+    return f"{t // bar + 1}:{beat:g}" if abs(beat - round(beat)) > 1e-6 else f"{t // bar + 1}:{int(round(beat))}"
+
+
+def _chord_timeline(notes: list, length: int, bar: int, ppq: int, window: str) -> list[tuple[int, int, Any]]:
+    """[(start, end, Chord)] with neighbours that name the same chord merged."""
+    out: list[list] = []
+    for a, b in theory.segments(notes, length, bar, ppq, window):
+        c = theory.name_chord(notes, a, b)
+        if c is None:
+            continue
+        if out and out[-1][2].name() == c.name() and out[-1][1] == a:
+            out[-1][1] = b
+        else:
+            out.append([a, b, c])
+    return [tuple(x) for x in out]
+
+
 def _remap_delete(doc: dict, kind: Literal["channel", "pattern"], index: int) -> list[dict]:
     """JSON Patch ops that delete channel/pattern `index` from the native document and renumber what refers to the
     ones after it: notes' channels, and playlist clips (pattern clips' patterns, audio clips' channels). Refuses
@@ -564,6 +621,85 @@ def build_app() -> MCPServer:
             n["length"] = _from_ticks(n["length"], unit, s["ppq"])
             out.append(n)
         return {**head, "notes": out}
+
+    @mcp.tool()
+    def analyze_pattern(pattern: Ref, channel: Ref | None = None, window: Literal["auto", "bar", "half", "beat"] = "auto",
+                        key: str | None = None) -> dict:
+        """The harmony of `pattern` (only `channel`'s notes when given - pass it when drums share the pattern): the
+        song's key (detected from all pitched patterns), and each chord with where it sounds (bar:beat, 1-based), its notes and its Roman numeral, plus the
+        progression on one line. window="auto" names a chord at each chord attack (or per bar for a melody); "bar",
+        "half" or "beat" use fixed windows. key: e.g. "Db major" or "Bb minor" instead of detecting it."""
+        s = _session()
+        p, notes = _theory_notes(s, pattern, channel)
+        if not notes:
+            raise LynxError(f"pattern {p['name']!r} has no notes" + (" on that channel" if channel is not None else ""),
+                            "invalid")
+        bar, ppq = s["barTicks"], s["ppq"]
+        if key:
+            tonic, mode = _parse_key(key)
+            confidence = None
+        else:
+            tonic, mode, confidence = _song_key(s)
+        flats = theory.uses_flats(tonic, mode)
+        groups = theory.onset_groups(notes, ppq // 16)
+        line = sum(1 for _, g in groups if len({n.key % 12 for n in g}) >= 2) < len(groups) / 2  # a melody, bass or arp
+        chords = []
+        for a, b, c in _chord_timeline(notes, p["effectiveLengthTicks"], bar, ppq, window):
+            sounding = sorted({n.key for n in notes if min(b, n.end) - max(a, n.start) > 0})
+            row = {"at": _bar_beat(a, bar, ppq), "beats": round((b - a) / ppq, 3), "chord": c.name(flats),
+                   "roman": theory.roman(c, tonic, mode), "notes": [theory.note_label(k, flats) for k in sounding]}
+            if c.fit < 0.85:
+                row["fit"] = c.fit  # part of what sounds is outside the chord (passing notes, or an unclear chord)
+            chords.append(row)
+        return {"pattern": p["name"], "key": f"{theory.pc_name(tonic, flats)} {mode}",
+                "key_from": "given" if key else "the song (all pitched patterns)",
+                **({"key_confidence": confidence} if confidence is not None else {}),
+                **({"single_line": "mostly one note at a time (a melody, bass line or arpeggio): the chord names are guesses from each window's notes; "
+                                   "check it against the chord pattern with check_bass instead"} if line else {}),
+                "progression": " - ".join(c["chord"] for c in chords) or "(no chords: never two pitches at once)",
+                "romans": " - ".join(c["roman"] for c in chords), "chords": chords,
+                "note": "at = bar:beat (1-based); fit < 0.85 means some sounding notes are outside the chord."}
+
+    @mcp.tool()
+    def check_bass(bass_pattern: Ref, chords_pattern: Ref | None = None, bass_channel: Ref | None = None,
+                   chords_channel: Ref | None = None) -> dict:
+        """Check each bass note against the chord sounding above it. The chords come from `chords_pattern` (default:
+        the bass pattern itself; then give bass_channel and chords_channel to tell the parts apart). A chords pattern
+        shorter than the bass pattern repeats under it. Lists the notes that are not chord tones (a short one may be
+        a deliberate passing note; a long one usually clashes) and counts the rest by role (root, 3rd, 5th, 7th...)."""
+        s = _session()
+        if chords_pattern is None and (bass_channel is None or chords_channel is None):
+            raise LynxError("give chords_pattern, or bass_channel and chords_channel for one pattern holding both",
+                            "invalid")
+        bp, bass = _theory_notes(s, bass_pattern, bass_channel)
+        cp, chord_notes = _theory_notes(s, chords_pattern if chords_pattern is not None else bass_pattern,
+                                        chords_channel)
+        if not bass or not chord_notes:
+            raise LynxError("no bass notes" if not bass else "no chord notes", "invalid")
+        bar, ppq = s["barTicks"], s["ppq"]
+        length = max(cp["effectiveLengthTicks"], max(n.end for n in chord_notes))
+        timeline = _chord_timeline(chord_notes, length, bar, ppq, "auto")
+        tonic, mode, _ = _song_key(s)
+        flats = theory.uses_flats(tonic, mode)
+        roles: dict[str, int] = {}
+        flagged = []
+        for n in sorted(bass, key=lambda n: n.start):
+            t = n.start % length
+            here = next((c for a, b, c in timeline if a <= t < b), None)
+            if here is None:
+                roles["no chord"] = roles.get("no chord", 0) + 1
+                continue
+            role = theory.chord_role(n.key % 12, here)
+            if role:
+                roles[role] = roles.get(role, 0) + 1
+                continue
+            short = n.length <= ppq
+            flagged.append({"at": _bar_beat(n.start, bar, ppq), "note": theory.note_label(n.key, flats),
+                            "beats": round(n.length / ppq, 3), "chord": here.name(flats),
+                            "verdict": "passing note? (short)" if short else "clash: not in the chord"})
+        return {"bass": bp["name"], "chords": cp["name"], "key": f"{theory.pc_name(tonic, flats)} {mode}",
+                "bass_notes": len(bass), "chord_tones": roles, "outside_the_chord": flagged,
+                "ok": not any(f["verdict"].startswith("clash") for f in flagged)}
 
     @mcp.tool()
     def list_instruments(query: str | None = None) -> dict:

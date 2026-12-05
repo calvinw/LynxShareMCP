@@ -363,3 +363,30 @@ def test_variations_and_effects(lynx_profile):
             await call("plugin_params", channel=ch, mixer_track=mix, slot=0)
 
     run_session(lynx_profile, body)
+
+
+def test_analyze_and_check_bass(lynx_profile):
+    """analyze_pattern names chords and numerals; check_bass finds the bass note that clashes."""
+    async def body(call):
+        keys = (await call("add_channel", instrument="Synth", name="Pad"))["channel"]
+        bass = (await call("add_channel", instrument="Synth", name="Low"))["channel"]
+        chords = [("C4 E4 G4", 0), ("A3 C4 E4", 4), ("F3 A3 C4", 8), ("G3 B3 D4 F4", 12)]  # I vi IV V7 in C
+        await call("add_pattern", name="Prog")
+        await call("write_notes", pattern="Prog", channel=keys, notes=[
+            {"position": at, "length": 4, "note": n} for names, at in chords for n in names.split()])
+        r = await call("analyze_pattern", pattern="Prog")
+        assert r["key"] == "C major" and r["romans"] == "I - vi - IV - V7", r
+        assert r["chords"][3]["at"] == "4:1" and r["chords"][3]["chord"] == "G7"
+
+        await call("add_pattern", name="Low line")
+        line = [("C2", 0, 4), ("A1", 4, 3), ("B1", 7, 1), ("F2", 8, 4), ("C#2", 12, 4)]  # B1 passes; C#2 clashes
+        await call("write_notes", pattern="Low line", channel=bass,
+                   notes=[{"position": at, "length": ln, "note": n} for n, at, ln in line])
+        chk = await call("check_bass", bass_pattern="Low line", chords_pattern="Prog")
+        assert chk["chord_tones"] == {"root": 3}, chk
+        verdicts = {f["note"]: f["verdict"] for f in chk["outside_the_chord"]}
+        assert verdicts["B1"].startswith("passing") and verdicts["C#2"].startswith("clash"), verdicts
+        assert chk["ok"] is False
+        assert "single_line" in await call("analyze_pattern", pattern="Low line")
+
+    run_session(lynx_profile, body)

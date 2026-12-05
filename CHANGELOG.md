@@ -10,6 +10,13 @@
   C4), and other fields only when they are not their default; `format="full"` gives every field. It also reports
   the pattern's length.
 - `write_notes` accepts note names: `{"note": "Bb2"}` instead of `{"key": 46}`.
+- New tools for operations LYNX already had: `clone_pattern` (a copy with its notes, for variations),
+  `replace_instrument` (another instrument on a channel, notes kept), and effects on mixer tracks: `list_effects`,
+  `get_effects`, `add_effect`, `remove_effect`. `plugin_params` / `set_plugin_params` also take an effect
+  (`mixer_track` + `slot`), LYNX's own effects included.
+- Music analysis: `analyze_pattern` names a pattern's chords (following the chord attacks, so pushed chords are
+  caught), gives the song's key from all pitched patterns and the Roman numerals; `check_bass` checks every bass
+  note against the chord sounding above it and lists the ones outside it (short: passing note; long: clash).
 
 ## 0.3.0 (2026-12-05)
 
