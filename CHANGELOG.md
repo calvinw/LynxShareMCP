@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased (0.4.0)
+
+- `get_project_state` returns a summary by default, about a quarter of the full size (FL Studio's "Song For You"
+  demo: 28 KB instead of 124 KB): channels and patterns without default fields, the song's **form** (bar ranges
+  with the parts that come in and drop out) and each playlist track's clips as bar runs grouped by source.
+  `detail="full"` gives the previous output, now with every clip (it stopped at 250 before).
+- `get_notes` is compact by default (about 80% smaller): position, length, key and its name ("Bb2", middle C =
+  C4), and other fields only when they are not their default; `format="full"` gives every field. It also reports
+  the pattern's length.
+- `write_notes` accepts note names: `{"note": "Bb2"}` instead of `{"key": 46}`.
+
 ## 0.3.0 (2026-12-05)
 
 - Fix: `set_track` and `set_channel` level changes take the revision guard right before the write and retry once

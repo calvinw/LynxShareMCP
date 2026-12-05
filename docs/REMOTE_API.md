@@ -36,8 +36,8 @@ Code: [`src/lynx_share_mcp/remote.py`](../src/lynx_share_mcp/remote.py).
 | Tool | Operations |
 |---|---|
 | `lynx_status`, `transport_status` | `status` |
-| `get_project_state` | `session.inspect`, `playlist.inspect` |
-| `get_notes` | `pattern.notes` (paged, 256 at a time) |
+| `get_project_state` | `session.inspect`, `playlist.inspect` (paged, all clips); a summary by default, `detail="full"` for raw data |
+| `get_notes` | `pattern.notes` (paged, 256 at a time); compact by default, `format="full"` for every field |
 | `list_instruments` | `instrument.catalog` |
 | `write_notes`, `clear_notes` | `pattern.notes`, then `pattern.replace_notes` with the whole pattern; every note needs all 19 fields, and the server fills in LYNX's defaults. On a build with `capabilities.notesWhilePlaying`* this works while playing |
 | `add_channel` | `instrument.catalog` (prefers VST3, then CLAP, then AU), `channel.create` |

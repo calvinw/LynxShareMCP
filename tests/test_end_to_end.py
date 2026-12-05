@@ -86,18 +86,33 @@ def test_build_a_beat_and_play_it(lynx_profile):
         await call("write_notes", pattern="Groove", channel="Bass", replace=False,
                    notes=[{"position": 3.5, "length": 0.5, "key": 48, "velocity": 0.5}])
 
-        got = await call("get_notes", pattern=pat)
+        got = await call("get_notes", pattern=pat, format="full")
         assert [(n["position"], n["length"], n["key"]) for n in got["notes"]] == \
             [(0, 0.5, 36), (1, 0.5, 36), (2, 0.5, 43), (3, 0.5, 41), (3.5, 0.5, 48)]
 
         clip = (await call("place_pattern", pattern=pat, position=0, track=1))["clip"]
-        state = await call("get_project_state")
+        state = await call("get_project_state", detail="full")
         assert state["bpm"] == 96
         assert any(c["clipId"] == clip and c["track"] == 1 for c in state["clips"])
         assert any(c["channelId"] == ch and c["name"] == "Bass" for c in state["channels"])
 
+        # the default reads are compact: the summary's form and track runs, notes without default fields
+        summary = await call("get_project_state")
+        assert summary["meter"] == "4/4" and summary["bpm"] == 96
+        assert any(p["name"] == "Groove" and p["notes"] == 5 and p["beats"] >= 4 for p in summary["patterns"])
+        assert any(t["index"] == 1 and t["clips"] == {"Groove": ["1"]} for t in summary["tracks"]), summary["tracks"]
+        assert summary["form"][0] == {"bars": "1", "parts": ["Groove"]}, summary["form"]
+        compact = await call("get_notes", pattern=pat)
+        assert compact["channel"] is not None and "velocity" not in compact["notes"][0]
+        assert [(n["position"], n["note"]) for n in compact["notes"]][:3] == [(0, "C2"), (1, "C2"), (2, "G2")]
+        assert compact["notes"][-1]["velocity"] == 0.5
+        # note names round-trip through write_notes
+        await call("write_notes", pattern=pat, channel=ch, replace=False, notes=[{"position": 2.5, "note": "Bb2"}])
+        assert any(n["key"] == 46 for n in (await call("get_notes", pattern=pat))["notes"])
+        await call("undo")
+
         await call("set_channel", channel=ch, name="Sub", volume=0.5, pan=-0.25)
-        state = await call("get_project_state")
+        state = await call("get_project_state", detail="full")
         sub = next(c for c in state["channels"] if c["channelId"] == ch)
         assert (sub["name"], round(sub["volume"], 3), round(sub["pan"], 3)) == ("Sub", 0.5, -0.25)
 
@@ -115,14 +130,14 @@ def test_build_a_beat_and_play_it(lynx_profile):
         assert (await call("stop"))["state"] == "stopped"
 
         await call("undo")  # the rename
-        state = await call("get_project_state")
+        state = await call("get_project_state", detail="full")
         assert any(p["patternId"] == pat and p["name"] == "Groove" for p in state["patterns"])
         await call("redo")
 
         await call("delete_clip", clip=clip)
         await call("delete_pattern", pattern=pat)
         await call("delete_channel", channel=ch)
-        state = await call("get_project_state")
+        state = await call("get_project_state", detail="full")
         assert not any(p["patternId"] == pat for p in state["patterns"])
         assert not any(c["channelId"] == ch for c in state["channels"])
 
@@ -191,7 +206,7 @@ def test_ui_hooks_save_pause_select(lynx_profile, tmp_path):
         await call("add_pattern", name="Other")  # becomes current
         status = await call("lynx_status")
         shown = await call("select", pattern=pat, channel=ch, piano_roll=True)
-        state = await call("get_project_state")
+        state = await call("get_project_state", detail="full")
         assert state["currentPattern"] == next(p["index"] for p in state["patterns"] if p["patternId"] == pat)
         assert (await call("lynx_status"))["can_undo"] == status["can_undo"]  # select is not an edit
 
@@ -213,7 +228,7 @@ def test_ui_hooks_save_pause_select(lynx_profile, tmp_path):
             await call("new_project")
         await call("save_project")
         fresh = await call("new_project")
-        state = await call("get_project_state")
+        state = await call("get_project_state", detail="full")
         assert not any(p["patternId"] == pat for p in state["patterns"]), fresh
 
     run_session(lynx_profile, body)
@@ -240,13 +255,13 @@ def test_notes_while_playing(lynx_profile):
                        notes=[{"position": b, "length": 0.5, "key": 60 + 2 * b} for b in range(4)])
         assert r["total_notes"] == 4, r
         assert (await call("transport_status"))["state"] == "playing"  # the loop kept running
-        assert [n["key"] for n in (await call("get_notes", pattern=pat))["notes"]] == [60, 62, 64, 66]
+        assert [n["key"] for n in (await call("get_notes", pattern=pat, format="full"))["notes"]] == [60, 62, 64, 66]
         assert (await call("clear_notes", pattern=pat))["remaining"] == 0
         with pytest.raises(RuntimeError, match="(?i)stop"):
             await call("rename_pattern", pattern=pat, name="Busy")  # not a note edit: still needs a stop
         await call("stop")
         await call("undo")  # the clear is one undo step
-        assert len((await call("get_notes", pattern=pat))["notes"]) == 4
+        assert len((await call("get_notes", pattern=pat, format="full"))["notes"]) == 4
 
     run_session(lynx_profile, body)
     if missing:
@@ -293,17 +308,17 @@ def test_track_switches(lynx_profile):
         for t in (0, 1, 2):
             await call("place_pattern", pattern=pat, track=t, position=0)
         await call("set_track", track=1, muted=True, name="Alt")
-        tracks = {t["index"]: t for t in (await call("get_project_state"))["tracks"]}
+        tracks = {t["index"]: t for t in (await call("get_project_state", detail="full"))["tracks"]}
         assert tracks[1]["muted"] and tracks[1]["name"] == "Alt" and not tracks[0]["muted"]
         await call("play", mode="song", from_position=0)
         r = await call("set_track", track=2, solo=True)
         assert r["while_playing"], r
-        tracks = {t["index"]: t for t in (await call("get_project_state"))["tracks"]}
+        tracks = {t["index"]: t for t in (await call("get_project_state", detail="full"))["tracks"]}
         assert tracks[0]["muted"] and tracks[1]["muted"] and not tracks[2]["muted"]
         await call("set_channel", channel=ch, muted=True)  # levels while playing
         assert (await call("transport_status"))["state"] == "playing"
         await call("set_track", track=[0], solo=False)
-        tracks = {t["index"]: t for t in (await call("get_project_state"))["tracks"]}
+        tracks = {t["index"]: t for t in (await call("get_project_state", detail="full"))["tracks"]}
         assert not any(tracks[i]["muted"] for i in (0, 1, 2))
         await call("stop")
 

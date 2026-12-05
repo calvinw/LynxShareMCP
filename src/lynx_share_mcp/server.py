@@ -48,12 +48,14 @@ INSTRUCTIONS = """\
 Controls LYNX SHARE, an open-source FL Studio-style DAW, through its official Remote Control API.
 
 How the project works:
-- get_project_state lists channels, patterns, playlist clips and mixer tracks. Refer to a channel or pattern by its
-  id (e.g. "0000010000000005"), its exact name, or its 0-based index. Ids stay the same when other things are added or
-  deleted; indices shift. Mixer tracks are indices (0 = master), playlist tracks are 0-based indices.
+- get_project_state gives a summary by default: channels, patterns, the song's form (which parts sound in which bars)
+  and each playlist track's clips as bar runs (bars are 1-based). detail="full" gives ids, every clip with its clipId
+  and raw ticks. Refer to a channel or pattern by its exact name or its 0-based index (or an id from detail="full").
+  Indices shift when things are deleted. Mixer tracks are indices (0 = master), playlist tracks are 0-based indices.
 - Positions and lengths are in beats (quarter notes) by default; pass unit="ticks" for raw ticks (ppq = 960 per
-  beat). get_project_state reports ticks.
-- Note keys are MIDI numbers: 60 = middle C. Velocity 0..1 (default 0.78), note pan -1..1 (0 = centre).
+  beat). get_project_state detail="full" reports ticks.
+- Note keys are MIDI numbers (60 = middle C); a note may instead give "note": "C4", "Bb2", "F#3". get_notes shows
+  both and leaves out fields at their default. Velocity 0..1 (default 0.78), note pan -1..1 (0 = centre).
 - To hear notes a channel needs an instrument from list_instruments: built-in ones (Synth, Kick, Snare, Hat, Clap,
   3x Osc, ...) or plugins such as "Serum 2".
 - Plugin sounds (e.g. Serum 2) are shaped with plugin_params (search parameters by name) and set_plugin_params.
@@ -215,6 +217,189 @@ def _transport(s: dict, unit: Unit) -> dict:
             "current_pattern": s.get("currentPattern"), "recording": s.get("recording", False)}
 
 
+_NOTE_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
+_PITCH = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+
+
+def note_name(key: int) -> str:
+    """MIDI key -> name with octave, middle C (60) = "C4"."""
+    return f"{_NOTE_NAMES[key % 12]}{key // 12 - 1}"
+
+
+def note_key(name: str) -> int:
+    """A note name ("C4", "Bb2", "F#3", "Eb-1") -> MIDI key, middle C = C4 = 60."""
+    import re
+    m = re.fullmatch(r"\s*([A-Ga-g])([#b♯♭]*)(-?\d+)\s*", str(name))
+    if not m:
+        raise LynxError(f"not a note name: {name!r} (e.g. \"C4\" = 60, \"Bb2\", \"F#3\")", "invalid")
+    letter, acc, octave = m.groups()
+    key = (int(octave) + 1) * 12 + _PITCH[letter.upper()] + acc.count("#") + acc.count("♯") - acc.count("b") - acc.count("♭")
+    if not 0 <= key <= 127:
+        raise LynxError(f"{name!r} is outside MIDI keys 0..127", "invalid")
+    return key
+
+
+def _all_clips() -> dict[str, Any]:
+    """playlist.inspect with every clip (it pages at most 1000 at a time)."""
+    first = client.call("playlist.inspect", {"offset": 0, "limit": 1000})
+    clips = list(first["clips"])
+    while len(clips) < first["totalClips"]:
+        page = client.call("playlist.inspect", {"offset": len(clips), "limit": 1000})
+        if not page["clips"]:
+            break
+        clips += page["clips"]
+    first["clips"] = clips
+    return first
+
+
+def _bars(ticks: float, bar: int) -> str:
+    """A tick position as a 1-based bar number ("41", or "40.5" mid-bar)."""
+    b = ticks / bar + 1
+    return str(int(b)) if abs(b - round(b)) < 1e-6 else f"{b:.2f}".rstrip("0").rstrip(".")
+
+
+def _span(a: float, b: float, bar: int) -> str:
+    """Clip ticks [a, b) as bars: "9-24" when it fills whole bars, else start and end positions ("8.45-8.7")."""
+    if abs(a % bar) < 1 and abs(b % bar) < 1 and b - a >= bar:
+        first, last = int(a // bar) + 1, int(round(b / bar))
+        return str(first) if first == last else f"{first}-{last}"
+    return f"{_bars(a, bar)}-{_bars(b, bar)}"
+
+
+def _summary(s: dict, pl: dict) -> dict:
+    """get_project_state(detail="summary"): what an agent needs to understand the song, defaults left out."""
+    bar, ppq = s["barTicks"], s["ppq"]
+    pnames = {p["index"]: p["name"] for p in s["patterns"]}
+    cnames = {c["index"]: c["name"] for c in s["channels"]}
+    anames = {a["index"]: a["name"] for a in pl.get("automations", [])}
+
+    def source(c: dict) -> str:
+        if c["kind"] == "pattern":
+            return pnames.get(c["pattern"], f"pattern {c['pattern']}")
+        if c["kind"] == "audio":
+            return "audio: " + cnames.get(c["channel"], f"channel {c['channel']}")
+        return "automation: " + anames.get(c.get("automation", -1), f"#{c.get('automation')}")
+
+    by_track: dict[int, list[dict]] = {}
+    for c in pl["clips"]:
+        by_track.setdefault(c["track"], []).append(c)
+    tracks = []
+    track_rows = {t["index"]: t for t in pl["tracks"]}
+    for i in sorted(set(by_track) | {t["index"] for t in pl["tracks"] if t["name"] or t["muted"]}):
+        t = track_rows.get(i, {"name": "", "muted": False})
+        runs: list[list] = []  # [source, start, end, muted, clip count]; repeats within a bar of each other join
+        for c in sorted(by_track.get(i, []), key=lambda c: c["start"]):
+            src, end = source(c), c["start"] + c["length"]
+            if runs and runs[-1][0] == src and -bar < c["start"] - runs[-1][2] < bar and runs[-1][3] == c["muted"]:
+                runs[-1][2] = max(runs[-1][2], end)
+                runs[-1][4] += 1
+            else:
+                runs.append([src, c["start"], end, c["muted"], 1])
+        row: dict[str, Any] = {"index": i, "name": t["name"] or f"Track {i + 1}"}
+        if t["muted"]:
+            row["muted"] = True
+        clips: dict[str, list[str]] = {}  # source -> its runs as bars, in order
+        for src, a, b, m, n in runs:
+            clips.setdefault(src, []).append(_span(a, b, bar) + (f" ({n} clips)" if n > 1 else "") + (" (muted)" if m else ""))
+        row["clips"] = clips
+        tracks.append(row)
+
+    # the song's form: bar ranges over which the same parts sound (unmuted pattern and audio clips on tracks that are
+    # switched on, counted in a bar when they cover at least half of it, so one-shot effects do not split it). Each
+    # section after the first lists only what comes in and what drops out.
+    sounding = [c for c in pl["clips"] if c["kind"] != "automation" and not c["muted"]
+                and not track_rows.get(c["track"], {}).get("muted")]
+    form: list[dict] = []
+    if sounding:
+        song_end = max(c["start"] + c["length"] for c in sounding)
+        sections: list[list] = []  # [first bar, last bar, parts]
+        for b in range(int(-(-song_end // bar))):
+            a, z = b * bar, (b + 1) * bar
+            cover: dict[str, float] = {}
+            for c in sounding:
+                o = min(z, c["start"] + c["length"]) - max(a, c["start"])
+                if o > 0:
+                    cover[source(c)] = cover.get(source(c), 0) + o
+            parts = frozenset(k for k, v in cover.items() if v >= bar / 2)
+            if sections and sections[-1][2] == parts:
+                sections[-1][1] = b + 1
+            else:
+                sections.append([b + 1, b + 1, parts])
+        prev: frozenset = frozenset()
+        for first, last, parts in sections:
+            row: dict[str, Any] = {"bars": f"{first}-{last}" if first != last else str(first)}
+            if not form:
+                row["parts"] = sorted(parts) or ["(silence)"]
+            else:
+                if parts - prev:
+                    row["in"] = sorted(parts - prev)
+                if prev - parts:
+                    row["out"] = sorted(prev - parts)
+                if not parts:
+                    row["parts"] = ["(silence)"]
+            form.append(row)
+            prev = parts
+
+    channels = []
+    for c in s["channels"]:
+        row = {"index": c["index"], "name": c["name"], "instrument": c["instrument"], "mixer": c["mixer"]}
+        if abs(c["volume"] - 0.78125) > 1e-3:
+            row["volume"] = round(c["volume"], 3)
+        if abs(c["pan"]) > 1e-3:
+            row["pan"] = round(c["pan"], 3)
+        if c["muted"]:
+            row["muted"] = True
+        channels.append(row)
+    used_mixer = {0} | {c["mixer"] for c in s["channels"]}
+    mixer = []
+    for m in s["mixer"]:
+        default_name = not m["name"] or m["name"] in (f"Insert {m['index']}", "Master")
+        if m["index"] not in used_mixer and default_name and abs(m["volume"] - 0.8) < 0.05 and not m["muted"] \
+                and not m["solo"] and abs(m["pan"]) < 1e-3:
+            continue
+        row = {"index": m["index"], "name": m["name"]}
+        if abs(m["volume"] - 0.8) > 0.01:
+            row["volume"] = round(m["volume"], 3)
+        if abs(m["pan"]) > 1e-3:
+            row["pan"] = round(m["pan"], 3)
+        if m["muted"]:
+            row["muted"] = True
+        if m["solo"]:
+            row["solo"] = True
+        mixer.append(row)
+    return {
+        "project": s["project"], "revision": s.get("revision"), "bpm": s["bpm"],
+        "meter": f"{s['beatsPerBar']}/{s['beatUnit']}", "mode": "song" if s["songMode"] else "pattern",
+        "currentPattern": s["currentPattern"], "playing": s["playing"],
+        "channels": channels,
+        "patterns": [{"index": p["index"], "name": p["name"],
+                      "beats": round(p["effectiveLengthTicks"] / ppq, 4), "notes": p["noteCount"]} for p in s["patterns"]],
+        "form": form, "tracks": tracks, "mixer": mixer,
+        "clipsTotal": pl["totalClips"],
+        "note": "Bars are 1-based; form sections after the first list the parts that come in and drop out. "
+                "detail='full' gives ids, clipIds, raw ticks and every mixer track.",
+    }
+
+
+def _compact_note(n: dict, unit: Unit, ppq: int, with_channel: bool) -> dict:
+    out: dict[str, Any] = {"position": round(_from_ticks(n["start"], unit, ppq), 4),
+                           "length": round(_from_ticks(n["length"], unit, ppq), 4),
+                           "key": n["key"], "note": note_name(n["key"])}
+    if with_channel:
+        out["channel"] = n["channel"]
+    if abs(n["velocity"] - NOTE_DEFAULTS["velocity"]) > 0.005:
+        out["velocity"] = round(n["velocity"], 3)
+    for k, d in NOTE_DEFAULTS.items():
+        if k in ("start", "length", "channel", "key", "velocity") or k not in n:
+            continue
+        if (abs(n[k] - d) > 1e-6) if isinstance(d, float) else n[k] != d:
+            out[k] = n[k]
+    expr = n.get("expression")
+    if expr and any(expr.get(k) for k in ("pitch", "timbre", "pressure")):
+        out["expression"] = expr
+    return out
+
+
 def _remap_delete(doc: dict, kind: Literal["channel", "pattern"], index: int) -> list[dict]:
     """JSON Patch ops that delete channel/pattern `index` from the native document and renumber what refers to the
     ones after it: notes' channels, and playlist clips (pattern clips' patterns, audio clips' channels). Refuses
@@ -302,14 +487,17 @@ def build_app() -> MCPServer:
 
     # ---- reading --------------------------------------------------------------------------------------------
     @mcp.tool()
-    def get_project_state() -> dict:
-        """The whole project: ppq, bpm, meter, song/pattern mode, the current pattern, channels (channelId, name,
-        instrument, mixer track, volume 0..1, pan -1..1, muted), patterns (patternId, name, length, note count),
-        playlist clips (clipId, kind, pattern index, track, start, length), playlist tracks (index, name, muted:
-        the track header's switch - a muted track's clips are silent) and mixer tracks. Positions and lengths here
-        are raw ticks."""
+    def get_project_state(detail: Literal["summary", "full"] = "summary") -> dict:
+        """The project. detail="summary" (default): tempo, meter, mode; channels (index, id, name, instrument,
+        mixer track; volume/pan/muted only when not default); patterns (index, id, name, length in beats, note
+        count); the song's "form" (bar ranges and the parts sounding in each); playlist tracks with their clips as
+        runs by source ({"Bass": ["41-72 (8 clips)"]}); the mixer tracks in use. Bars are 1-based.
+        detail="full": everything with raw ticks - every clip (clipId, kind, pattern, channel, track, start, length,
+        offset, muted), every playlist track (index, name, muted: the header's switch) and every mixer track."""
         s = _session()
-        pl = client.call("playlist.inspect", {"limit": 250})
+        pl = _all_clips()
+        if detail == "summary":
+            return _summary(s, pl)
         clips = [{k: c[k] for k in ("clipId", "kind", "pattern", "channel", "track", "start", "length", "offset",
                                     "muted")} for c in pl["clips"]]
         return {"ppq": s["ppq"], "bpm": s["bpm"], "beatsPerBar": s["beatsPerBar"], "beatUnit": s["beatUnit"],
@@ -321,22 +509,34 @@ def build_app() -> MCPServer:
                 "mixer": s["mixer"]}
 
     @mcp.tool()
-    def get_notes(pattern: Ref, unit: Unit = "beats", channel: Ref | None = None) -> dict:
-        """The notes of `pattern` (id, name or index): channel index, position, length, key, velocity 0..1, pan
-        -1..1, muted (and LYNX's other note fields). channel: only that channel's notes."""
+    def get_notes(pattern: Ref, unit: Unit = "beats", channel: Ref | None = None,
+                  format: Literal["compact", "full"] = "compact") -> dict:
+        """The notes of `pattern` (id, name or index), sorted by position. channel: only that channel's notes.
+        format="compact" (default): position, length, key and its name ("Bb2", middle C = C4), channel index, and
+        any other field only when it is not its default (velocity 0.78, pan 0, muted false, ...); the result can be
+        passed back to write_notes. format="full": every LYNX note field."""
         s = _session()
         p = _pattern(s, pattern)
-        notes = _all_notes(p["index"])
+        notes = sorted(_all_notes(p["index"]), key=lambda n: (n["start"], n["key"]))
         if channel is not None:
             ci = _channel(s, channel)["index"]
             notes = [n for n in notes if n["channel"] == ci]
+        head = {"pattern": p["patternId"], "name": p["name"], "unit": unit,
+                "length": _from_ticks(p["effectiveLengthTicks"], unit, s["ppq"])}
+        if format == "compact":
+            chans = sorted({n["channel"] for n in notes})
+            one = len(chans) == 1
+            names = {c["index"]: c["name"] for c in s["channels"]}
+            return {**head, "channels": {str(c): names.get(c, "?") for c in chans},
+                    **({"channel": chans[0]} if one else {}),
+                    "notes": [_compact_note(n, unit, s["ppq"], not one) for n in notes]}
         out = []
         for n in notes:
             n = dict(n)
             n["position"] = _from_ticks(n.pop("start"), unit, s["ppq"])
             n["length"] = _from_ticks(n["length"], unit, s["ppq"])
             out.append(n)
-        return {"pattern": p["patternId"], "name": p["name"], "notes": out, "unit": unit}
+        return {**head, "notes": out}
 
     @mcp.tool()
     def list_instruments(query: str | None = None) -> dict:
@@ -360,6 +560,7 @@ def build_app() -> MCPServer:
         """Write notes into `pattern`.
 
         notes: [{"position": 0, "length": 0.5, "key": 60, "velocity": 0.8, "pan": 0, "channel": ...}, ...];
+        a note may give "note": "Bb2" (middle C = C4) instead of "key";
         position/length in `unit` (beats by default). `channel` (id, name or index) fills in notes that leave theirs
         out. replace=True: these become the notes of `channel` in the pattern (or all of its notes when channel is
         None); replace=False: they are added to what is there. Other LYNX note fields (muted, slide, porta,
@@ -378,6 +579,11 @@ def build_app() -> MCPServer:
                 raise LynxError("each note needs a `channel`, or give `channel` for all of them", "invalid")
             else:
                 n["channel"] = ci
+            if "note" in n:
+                k = note_key(n.pop("note"))
+                if "key" in n and n["key"] != k:
+                    raise LynxError(f"note {note_name(k)} and key {n['key']} disagree", "invalid")
+                n["key"] = k
             n["start"] = _to_ticks(n.pop("position", 0), unit, s["ppq"])
             n["length"] = _to_ticks(n["length"], unit, s["ppq"]) if "length" in n else s["ppq"] // 4
             unknown = set(n) - set(NOTE_DEFAULTS) - {"expression"}
