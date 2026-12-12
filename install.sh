@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Installs lynx-share-mcp into .venv and registers it with Claude Code and/or Codex.
+# Installs lynx-share-mcp into .venv and registers it with Claude Code, Codex and/or Antigravity CLI (agy).
 #
-# Usage: ./install.sh [--claude] [--codex] [--lynx /path/to/LYNX]
-#   --claude, --codex   register with only these clients (default: every one that is installed)
+# Usage: ./install.sh [--claude] [--codex] [--agy] [--lynx /path/to/LYNX]
+#   --claude, --codex, --agy  register with only these clients (default: every one that is installed)
 #   --lynx PATH         the LYNX SHARE binary (0.1.28 or later)
 #                       (default: $LYNX_BIN, else a LYNX-SHARE build next to this folder or in ~/develop,
 #                       else /Applications/LYNX.app)
@@ -10,21 +10,23 @@ set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 NAME="lynx-share"
-WANT_CLAUDE=0 WANT_CODEX=0 BIN="${LYNX_BIN:-}"
+WANT_CLAUDE=0 WANT_CODEX=0 WANT_AGY=0 BIN="${LYNX_BIN:-}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --claude) WANT_CLAUDE=1 ;;
     --codex)  WANT_CODEX=1 ;;
+    --agy)    WANT_AGY=1 ;;
     --lynx)   shift; BIN="${1:?--lynx needs a path}" ;;
     -h|--help) sed -n 2,8p "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unknown option: $1 (see --help)"; exit 1 ;;
   esac
   shift
 done
-if [ $WANT_CLAUDE = 0 ] && [ $WANT_CODEX = 0 ]; then
+if [ $WANT_CLAUDE = 0 ] && [ $WANT_CODEX = 0 ] && [ $WANT_AGY = 0 ]; then
   command -v claude >/dev/null && WANT_CLAUDE=1
   command -v codex  >/dev/null && WANT_CODEX=1
+  command -v agy    >/dev/null && WANT_AGY=1
 fi
 
 # ---- find LYNX SHARE ------------------------------------------------------------------------------------------
@@ -88,8 +90,22 @@ if [ $WANT_CODEX = 1 ]; then
     echo "    codex mcp add $NAME --env LYNX_BIN=$BIN -- $PY -m lynx_share_mcp"
   fi
 fi
-if [ $WANT_CLAUDE = 0 ] && [ $WANT_CODEX = 0 ]; then
-  echo "Neither Claude Code nor Codex was found. Register the server in your MCP client as:"
+if [ $WANT_AGY = 1 ]; then
+  if command -v agy >/dev/null; then
+    agy mcp remove "$NAME" >/dev/null 2>&1 || true
+    if agy mcp add --env "LYNX_BIN=$BIN" "$NAME" "$PY" -m lynx_share_mcp; then
+      echo "  ✓ registered with Antigravity CLI as '$NAME'"
+    else
+      echo "  ✗ Antigravity CLI registration failed; run this yourself:"
+      echo "    agy mcp add --env LYNX_BIN=$BIN $NAME $PY -m lynx_share_mcp"
+    fi
+  else
+    echo "  Antigravity CLI not found; to register later:"
+    echo "    agy mcp add --env LYNX_BIN=$BIN $NAME $PY -m lynx_share_mcp"
+  fi
+fi
+if [ $WANT_CLAUDE = 0 ] && [ $WANT_CODEX = 0 ] && [ $WANT_AGY = 0 ]; then
+  echo "None of Claude Code, Codex or Antigravity CLI was found. Register the server in your MCP client as:"
   echo "  command: $PY   args: -m lynx_share_mcp   env: LYNX_BIN=$BIN"
 fi
 

@@ -1,6 +1,6 @@
 # lynx-share-mcp
 
-An MCP server that lets an AI coding agent (Claude Code or Codex) make music in
+An MCP server that lets an AI coding agent (Claude Code, Codex or Antigravity CLI) make music in
 [LYNX SHARE](https://github.com/Ka1-S/LYNX-SHARE), the open-source FL Studio-style DAW, while you watch: it reads the
 project, adds channels (built-in instruments or plugins such as Serum 2), shapes plugin sounds through their
 parameters, writes notes, builds patterns and the playlist, plays and undoes. Every edit is one undo step in the app,
@@ -16,7 +16,7 @@ so you can take back anything with Cmd+Z.
 - macOS or Linux (tested); Windows untested
 - Python 3.10+ and Git
 - LYNX SHARE 0.1.28 or later (an official release is fine)
-- Claude Code and/or Codex
+- Claude Code, Codex and/or Antigravity CLI (`agy`)
 
 ## Install
 
@@ -43,9 +43,10 @@ cd LynxShareMCP
 else `/Applications/LYNX.app`), and registers the server as `lynx-share` with every client it finds:
 
 ```sh
-./install.sh                    # Claude Code and Codex, whichever are installed
+./install.sh                    # Claude Code, Codex and Antigravity CLI, whichever are installed
 ./install.sh --claude           # only Claude Code (user scope: all your projects)
 ./install.sh --codex            # only Codex (~/.codex/config.toml)
+./install.sh --agy              # only Antigravity CLI (agy mcp add)
 ./install.sh --lynx /path/to/LYNX
 ```
 
@@ -77,6 +78,8 @@ claude mcp add --scope user --transport stdio lynx-share \
   -e LYNX_BIN=/path/to/LYNX -- /path/to/LynxShareMCP/.venv/bin/python -m lynx_share_mcp
 
 codex mcp add lynx-share --env LYNX_BIN=/path/to/LYNX -- /path/to/LynxShareMCP/.venv/bin/python -m lynx_share_mcp
+
+agy mcp add --env LYNX_BIN=/path/to/LYNX lynx-share /path/to/LynxShareMCP/.venv/bin/python -m lynx_share_mcp
 ```
 
 On macOS the binary is inside the app bundle: `/Applications/LYNX.app/Contents/MacOS/LYNX` for a release,
