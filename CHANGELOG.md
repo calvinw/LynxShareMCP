@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased (0.4.0)
+## 0.4.0 (2026-12-11)
+
+- Tested with the official LYNX SHARE 0.1.34-beta release (11 pass; the 4 tests of the fork's additions skip) and
+  with calvinw/LYNX-SHARE release `remote-api-ui-2026.12.11` (0.1.34-beta + remote-api-ui; all 15 pass).
 
 - `get_project_state` returns a summary by default, about a quarter of the full size (FL Studio's "Song For You"
   demo: 28 KB instead of 124 KB): channels and patterns without default fields, the song's **form** (bar ranges
