@@ -63,6 +63,9 @@ How the project works:
   Macro 1-8 are usually the most musical controls. A switch or menu parameter (steps > 1) snaps to its steps.
 - Effects live on mixer tracks: list_effects, add_effect(mixer_track, effect), get_effects; their parameters with
   plugin_params / set_plugin_params(mixer_track=..., slot=...). A channel's mixer track is its "mixer".
+- Mixer routing (remote-api-ui builds with mixer.route): get_mixer shows names, routes and sends; route_mixer adds a
+  send / bus / sidechain between mixer tracks; set_mixer_track(name=...) renames one. Playlist tracks linked to a
+  mixer track share its name, so renaming one can rename the other.
 - For a variation, clone_pattern copies a pattern with its notes; replace_instrument tries another sound on a part.
 - A good layout is one channel per pattern (e.g. a "Bass" pattern holding only the bass channel's notes), so the
   sections of a song are built by placing patterns in the playlist (place_pattern), stacked on different tracks.
@@ -1090,10 +1093,50 @@ def build_app() -> MCPServer:
 
     @mcp.tool()
     def set_mixer_track(track: int, volume: float | None = None, pan: float | None = None,
-                        muted: bool | None = None, solo: bool | None = None) -> dict:
-        """Change mixer track `track` (0 = master): volume 0..1, pan -1..1, muted, solo."""
-        client.write("mixer.set", {"index": track, "volume": volume, "pan": pan, "muted": muted, "solo": solo})
+                        muted: bool | None = None, solo: bool | None = None, name: str | None = None) -> dict:
+        """Change mixer track `track` (0 = master): volume 0..1, pan -1..1, muted, solo; name renames it ("" gives
+        back the default label; needs mixer.track, calvinw/LYNX-SHARE remote-api-ui)."""
+        if name is not None:
+            _need("mixer.track", "rename mixer tracks")
+        if any(v is not None for v in (volume, pan, muted, solo)):
+            client.write("mixer.set", {"index": track, "volume": volume, "pan": pan, "muted": muted, "solo": solo})
+        elif name is None:
+            raise LynxError("give volume, pan, muted, solo or name", "invalid")
+        if name is not None:
+            r = client.write("mixer.track", {"index": track, "name": name})
+            return {"track": track, "name": r["name"]}
         return {"track": track}
+
+    @mcp.tool()
+    def get_mixer(include_unused: bool = False) -> dict:
+        """The mixer's routing: each mixer track's name, level, pan, mute/solo, whether it goes to the Master
+        ("toMaster", "masterLevel"), its sends to other mixer tracks ({"to", "level", "pre", "sidechainOnly"}), its
+        effect count and the channels that feed it. include_unused=False lists only the Master and tracks in use. Needs
+        mixer.inspect (calvinw/LYNX-SHARE remote-api-ui)."""
+        _need("mixer.inspect", "read the mixer's routing")
+        r = client.call("mixer.inspect", {"all": include_unused})
+        return {"tracks": r["tracks"], "count": r["count"]}
+
+    @mcp.tool()
+    def route_mixer(from_track: int, to_track: int, enabled: bool = True, level: float | None = None,
+                    pre: bool | None = None, only: bool = False, sidechain: bool = False) -> dict:
+        """Route mixer track `from_track` (an insert, 1..) into `to_track` (0 = Master), as the Mixer's route
+        switch and knob do. enabled=False removes that route (a track with no route left is silent).
+        level: the route's knob, 0..1.9 (1 = full, the default for a new route; an existing route keeps its level
+        unless given). pre=True: a pre-fader send (not to the Master). only=True: from_track stops sending anywhere
+        else (e.g. route a group of tracks into a bus and off the Master). sidechain=True: a sidechain link instead
+        (FL's "Sidechain to this track": a level-0 send, and every compressor/limiter on to_track without a side
+        input listens to from_track) - add the compressor first, or after: it links either way.
+        A route that would make a loop is refused. One undo step; works while playing. Needs mixer.route
+        (calvinw/LYNX-SHARE remote-api-ui)."""
+        _need("mixer.route", "route mixer tracks")
+        args: dict = {"from": from_track, "to": to_track}
+        if sidechain:
+            args["sidechain"] = True
+        else:
+            args.update({"enabled": enabled, "level": level, "pre": pre, **({"only": True} if only else {})})
+        r = client.write("mixer.route", args)
+        return {k: v for k, v in r.items() if k not in ("revision", "projectId", "controlEpoch")}
 
     @mcp.tool()
     def set_track(track: int | list[int], muted: bool | None = None, solo: bool | None = None,

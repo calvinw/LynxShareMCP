@@ -15,6 +15,10 @@ Needs calvinw/LYNX-SHARE `remote-api-ui` built from 2026-12-17 or later for the 
   `reuse=True` (the default) plays repeat drops of a sample through its one audio-clip channel.
 - Serum 2's own factory and user presets (`.SerumPreset`) show up in `find_sounds kind="plugin"` and load with
   `load_sound` (converted to a `.lynxpreset`, every setting kept). New dependency: `zstandard` (Python < 3.14).
+- **Mixer routing** (needs a `remote-api-ui` build from 2026-12-18 with `mixerRouting`): `get_mixer` reads each
+  mixer track's name, levels, route to the Master, sends and the channels feeding it; `route_mixer` adds or removes a
+  send (level, pre-fader), routes a track only to a bus, or makes a sidechain link (FL's "Sidechain to this track"),
+  refusing loops; `set_mixer_track` gains `name`. All work while playing, one undo step each.
 - `delete_channel` and `delete_pattern` use the fork's `channel.delete` / `pattern.delete` (the Channel rack's and
   the Pattern menu's own Delete) when LYNX has them, so they work in projects with arrangements (every new LYNX
   project has one) and while playing.

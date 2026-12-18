@@ -520,3 +520,51 @@ def test_analyze_and_check_bass(lynx_profile):
         assert "single_line" in await call("analyze_pattern", pattern="Low line")
 
     run_session(lynx_profile, body)
+
+
+def test_mixer_routing(lynx_profile):
+    """remote-api-ui: set_mixer_track renames, route_mixer adds a send / bus / sidechain (also while playing),
+    refuses a loop and removes routes; get_mixer reads it all back."""
+    missing = []
+
+    async def body(call):
+        caps = (await call("remote_call", op="status"))["capabilities"]
+        if not caps.get("mixerRouting"):
+            missing.append(True)
+            return
+        a = (await call("add_channel", name="Lead", instrument="Synth"))["channel"]
+        b = (await call("add_channel", name="Pad2", instrument="Synth"))["channel"]
+        chans = {c["name"]: c for c in (await call("get_project_state"))["channels"]}
+        ma, mb = chans["Lead"]["mixer"], chans["Pad2"]["mixer"]
+        await call("add_channel", name="BusFeed", instrument="Synth")  # a mixer track of its own, used as the bus
+        bus = {c["name"]: c for c in (await call("get_project_state"))["channels"]}["BusFeed"]["mixer"]
+        assert bus not in (0, ma, mb)
+        assert (await call("set_mixer_track", track=bus, name="Verb bus"))["name"] == "Verb bus"
+
+        r = await call("route_mixer", from_track=ma, to_track=bus, level=0.5)
+        assert r["sends"] == [{"to": bus, "level": 0.5, "pre": False, "sidechainOnly": False}] and r["toMaster"], r
+        r = await call("route_mixer", from_track=ma, to_track=bus, pre=True)  # keeps its level
+        assert r["sends"][0]["level"] == 0.5 and r["sends"][0]["pre"], r
+        with pytest.raises(RuntimeError, match="loop"):
+            await call("route_mixer", from_track=bus, to_track=ma)
+
+        await call("play", mode="song", from_position=0)
+        r = await call("route_mixer", from_track=mb, to_track=bus, only=True)  # a bus, off the Master
+        assert not r["toMaster"] and [s["to"] for s in r["sends"]] == [bus], r
+        assert (await call("transport_status"))["state"] == "playing"
+        await call("stop")
+
+        r = await call("route_mixer", from_track=ma, to_track=mb, sidechain=True)
+        assert any(s["to"] == mb and s["sidechainOnly"] for s in r["sends"]), r
+
+        mixer = {t["index"]: t for t in (await call("get_mixer"))["tracks"]}
+        assert mixer[bus]["name"] == "Verb bus" and a is not None and b is not None
+        assert mixer[mb]["channels"] and bus in [s["to"] for s in mixer[mb]["sends"]]
+
+        r = await call("route_mixer", from_track=ma, to_track=bus, enabled=False)
+        assert bus not in [s["to"] for s in r["sends"]], r
+        assert (await call("set_mixer_track", track=bus, name=""))["name"] == f"Insert {bus}"
+
+    run_session(lynx_profile, body)
+    if missing:
+        pytest.skip("this LYNX build cannot route mixer tracks (no mixerRouting capability)")
