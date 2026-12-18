@@ -29,7 +29,9 @@ Code: [`src/lynx_share_mcp/remote.py`](../src/lynx_share_mcp/remote.py).
 - **Lost answers are not retried.** If the answer to an edit is lost, the server reports the outcome as unknown
   (`uncertain`). The model must read the project again before doing anything else.
 - **Stop before editing.** Stock LYNX refuses every edit while playing, including volume and mute, and
-  `project.read` also needs playback stopped.
+  `project.read` also needs playback stopped. A `remote-api-ui`* build with `capabilities.editsWhilePlaying` takes
+  every edit while playing (the window's edit path, one undo step each); hosted plugin knobs then turn live on the
+  running plugin and are not undo steps.
 
 ## Tools and the operations behind them
 
@@ -52,6 +54,7 @@ Code: [`src/lynx_share_mcp/remote.py`](../src/lynx_share_mcp/remote.py).
 | `analyze_pattern`, `check_bass` | `pattern.notes` of every pitched pattern (the song's key), then local analysis (`theory.py`) |
 | `place_pattern`, `delete_clip` | `playlist.edit` |
 | `set_track` | `playlist.inspect` (for solo), `playlist.tracks`* |
+| `place_sample` | `browser.selection`* (for `"selected"`), `playlist.add_audio`* |
 | `set_tempo`, `set_mixer_track` | `tempo.set`, `mixer.set` |
 | `play`, `stop`, `pause` | `transport.play`, `transport.stop`, `transport.pause`* |
 | `select` | `ui.select`*; on a stock build, `project.edit` of `/currentPattern` and `/mode` (an undo step) |
@@ -90,9 +93,9 @@ is unavailable.
 ## Known gaps
 
 **Stock API:**
-- Editing while playing.
+- Editing while playing (the `remote-api-ui` build has it).
 - The built-in Synth's sound: `plugin.inspect` refuses native instruments.
-- Loading samples.
+- Loading samples, and samples as audio clips on the playlist (the `remote-api-ui` build has both).
 - The undo history list.
 - Several different edits as one undo step: only `project.edit` and `playlist.edit` batch.
 - Setting a plugin parameter from text such as "800 Hz".

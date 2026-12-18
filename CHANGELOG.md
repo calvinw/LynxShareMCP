@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.0 (unreleased)
+
+Needs calvinw/LYNX-SHARE `remote-api-ui` built from 2026-12-17 or later for the first two; stock LYNX SHARE skips them.
+
+- **Edit while the song plays.** On a build whose status reports `editsWhilePlaying`, every edit tool works without
+  stopping: adding channels, patterns and clips, renames, tempo, effects, instruments, sounds, undo / redo. Each is
+  still one undo step. `set_plugin_params` on a hosted plugin (Serum 2) turns the knobs live on the running plugin
+  (heard at once, saved with the project, not an undo step). Only restoring a preset in place on a running plugin
+  still waits for stop.
+- **`place_sample`** drops a sample on the playlist as an audio clip, the way dragging it from LYNX's Browser does
+  (the waveform, the sample's own length at the tempo), not as a Sampler channel playing one note.
+  `sound="selected"` takes the file highlighted in the Browser; a path or a list of paths works too.
+  `reuse=True` (the default) plays repeat drops of a sample through its one audio-clip channel.
+- Serum 2's own factory and user presets (`.SerumPreset`) show up in `find_sounds kind="plugin"` and load with
+  `load_sound` (converted to a `.lynxpreset`, every setting kept). New dependency: `zstandard` (Python < 3.14).
+- `install.sh` also registers with Antigravity CLI (`agy`, `--agy`). Install docs now use `~/lynx-share`.
+
 ## 0.4.0 (2026-12-11)
 
 - Tested with the official LYNX SHARE 0.1.34-beta release (11 pass; the 4 tests of the fork's additions skip) and

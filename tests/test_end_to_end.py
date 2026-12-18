@@ -125,8 +125,9 @@ def test_build_a_beat_and_play_it(lynx_profile):
         time.sleep(0.5)
         t = await call("transport_status")
         assert t["state"] == "playing" and t["position"] > 0, t
-        with pytest.raises(RuntimeError, match="(?i)stop"):
-            await call("set_tempo", bpm=100)
+        if not (await call("remote_call", op="status"))["capabilities"].get("editsWhilePlaying"):
+            with pytest.raises(RuntimeError, match="(?i)stop"):
+                await call("set_tempo", bpm=100)
         assert (await call("stop"))["state"] == "stopped"
 
         await call("undo")  # the rename
@@ -168,6 +169,13 @@ def test_serum_parameters(lynx_profile):
         await call("undo")
         after = await call("plugin_params", channel=ch, search="macro 1")
         assert after["parameters"][0]["value"] == pytest.approx(0, abs=1e-4)
+
+        if (await call("remote_call", op="status"))["capabilities"].get("editsWhilePlaying"):
+            await call("play", mode="song", from_position=0)  # knobs turn live on the running plugin
+            r = await call("set_plugin_params", channel=ch, values={"Macro 2": 0.55})
+            assert r["changed"][0]["value"] == pytest.approx(0.55, abs=1e-3), r
+            assert (await call("transport_status"))["state"] == "playing"
+            await call("stop")
 
     run_session(lynx_profile, body)
 
@@ -257,8 +265,9 @@ def test_notes_while_playing(lynx_profile):
         assert (await call("transport_status"))["state"] == "playing"  # the loop kept running
         assert [n["key"] for n in (await call("get_notes", pattern=pat, format="full"))["notes"]] == [60, 62, 64, 66]
         assert (await call("clear_notes", pattern=pat))["remaining"] == 0
-        with pytest.raises(RuntimeError, match="(?i)stop"):
-            await call("rename_pattern", pattern=pat, name="Busy")  # not a note edit: still needs a stop
+        if not caps.get("editsWhilePlaying"):
+            with pytest.raises(RuntimeError, match="(?i)stop"):
+                await call("rename_pattern", pattern=pat, name="Busy")  # not a note edit: still needs a stop
         await call("stop")
         await call("undo")  # the clear is one undo step
         assert len((await call("get_notes", pattern=pat, format="full"))["notes"]) == 4
@@ -266,6 +275,107 @@ def test_notes_while_playing(lynx_profile):
     run_session(lynx_profile, body)
     if missing:
         pytest.skip("this LYNX build cannot edit notes while playing (no notesWhilePlaying capability)")
+
+
+def test_edits_while_playing(lynx_profile):
+    """remote-api-ui editsWhilePlaying: channels, patterns, clips, renames, project edits, plugin knobs and undo
+    all go through while the song keeps playing."""
+    missing = []
+
+    async def body(call):
+        caps = (await call("remote_call", op="status"))["capabilities"]
+        if not caps.get("editsWhilePlaying"):
+            missing.append(True)
+            return
+        ch = (await call("add_channel", name="WP Keys", instrument="Synth"))["channel"]
+        pat = (await call("add_pattern", name="A", bars=1))["pattern"]
+        await call("write_notes", pattern=pat, channel=ch, notes=[{"position": 0, "length": 1, "key": 60}])
+        await call("place_pattern", pattern=pat, track=0, position=0)
+        await call("play", mode="song", from_position=0)
+        time.sleep(0.3)
+        ch2 = (await call("add_channel", name="WP Bass", instrument="Synth"))["channel"]
+        pat2 = (await call("add_pattern", name="B", bars=1))["pattern"]
+        await call("write_notes", pattern=pat2, channel=ch2, notes=[{"position": 0, "length": 2, "key": 36}])
+        await call("place_pattern", pattern=pat2, track=1, position=4)
+        await call("rename_pattern", pattern=pat, name="A2")  # a project.edit
+        await call("set_tempo", bpm=128)
+        assert (await call("transport_status"))["state"] == "playing"
+        state = await call("get_project_state", detail="full")
+        assert {p["name"] for p in state["patterns"]} >= {"A2", "B"}, state["patterns"]
+        await call("undo")  # the tempo change, while playing
+        assert (await call("transport_status"))["bpm"] != 128
+        assert (await call("transport_status"))["state"] == "playing"
+        await call("stop")
+
+    run_session(lynx_profile, body)
+    if missing:
+        pytest.skip("this LYNX build cannot edit while playing (no editsWhilePlaying capability)")
+
+
+def test_place_sample(lynx_profile, tmp_path):
+    """remote-api-ui playlist.add_audio: a sample becomes an audio clip (not a note), its own length at the tempo;
+    reuse plays a second drop through the same channel; works while playing."""
+    import math
+    import struct
+    import wave
+
+    wav = tmp_path / "Hit.wav"
+    with wave.open(str(wav), "wb") as w:  # one second of a 440 Hz tone
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(44100)
+        w.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(2 * math.pi * 440 * i / 44100)))
+                               for i in range(44100)))
+    missing = []
+
+    async def body(call):
+        ops = (await call("remote_call", op="api.describe"))["operations"]
+        if "playlist.add_audio" not in ops:
+            missing.append(True)
+            return
+        await call("set_tempo", bpm=120)
+        r = await call("place_sample", sound=str(wav), position=8, track=3)
+        clip = r["clips"][0]
+        assert clip["kind"] == "audio" and clip["track"] == 3 and clip["channel"] == "Hit", r
+        assert abs(clip["position"] - 8) < 1e-6 and abs(clip["length"] - 2) < 0.01, r  # 1 s at 120 BPM = 2 beats
+        await call("play", mode="song", from_position=0)
+        r2 = await call("place_sample", sound=str(wav), position=16, track=3)  # reuse: the same channel
+        assert r2["clips"][0]["kind"] == "audio"
+        assert (await call("transport_status"))["state"] == "playing"
+        await call("stop")
+        state = await call("get_project_state")
+        assert len([c for c in state["channels"] if "Hit" in str(c)]) == 1, state["channels"]
+        assert "audio: Hit" in json.dumps(state), state
+        with pytest.raises(RuntimeError, match="(?i)no sample is selected|nothing"):
+            await call("place_sample")  # a fresh window has nothing selected in the Browser
+
+    run_session(lynx_profile, body)
+    if missing:
+        pytest.skip("this LYNX build has no playlist.add_audio (stock release)")
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Serum 2 is installed on the Mac only")
+def test_serum_factory_preset(lynx_profile):
+    """remote-api-ui: find_sounds lists Serum 2's own .SerumPreset library, and load_sound converts one into a
+    Serum 2 channel."""
+    missing = []
+
+    async def body(call):
+        ops = (await call("remote_call", op="api.describe"))["operations"]
+        found = await call("find_sounds", query="serum 2 factory", kind="plugin", limit=5)
+        serum = [r for r in found["results"] if r["sound"].endswith(".SerumPreset")]
+        if "channel.load_file" not in ops or not serum:
+            missing.append(True)
+            return
+        r = await call("load_sound", sound=serum[0]["sound"], name="Factory")
+        assert r["kind"] in ("plugin", "lynxpreset"), r
+        state = await call("get_project_state", detail="full")
+        ch = next(c for c in state["channels"] if c["name"] == "Factory")
+        assert "Serum 2" in json.dumps(ch), ch
+
+    run_session(lynx_profile, body)
+    if missing:
+        pytest.skip("no channel.load_file (stock release) or no Serum 2 presets installed")
 
 
 def test_browser_selection(lynx_profile):

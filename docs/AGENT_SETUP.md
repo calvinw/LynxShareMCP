@@ -43,7 +43,7 @@ Download the newest `LYNX-<version>-x86_64.AppImage` the same way (match `x86_64
 ## 2. Install the MCP server
 
 ```sh
-mkdir -p ~/develop && cd ~/develop
+mkdir -p ~/lynx-share && cd ~/lynx-share
 git clone https://github.com/calvinw/LynxShareMCP.git   # or `git pull` inside it if it already exists
 cd LynxShareMCP
 ./install.sh                                            # macOS: finds /Applications/LYNX.app by itself

@@ -33,13 +33,13 @@ and drag LYNX SHARE into Applications. The app is not notarized, so the first ti
 **2. Install this server:**
 
 ```sh
-mkdir -p ~/develop && cd ~/develop
+mkdir -p ~/lynx-share && cd ~/lynx-share
 git clone https://github.com/calvinw/LynxShareMCP.git
 cd LynxShareMCP
 ./install.sh
 ```
 
-`install.sh` creates `.venv`, finds the LYNX binary (a `LYNX-SHARE` build next to this folder or in `~/develop`,
+`install.sh` creates `.venv`, finds the LYNX binary (a `LYNX-SHARE` build next to this folder or in `~/lynx-share`,
 else `/Applications/LYNX.app`), and registers the server as `lynx-share` with every client it finds:
 
 ```sh
@@ -55,17 +55,19 @@ Restart the client afterwards so it loads the tools. Run `./install.sh` again af
 **Or let your agent do it.** After installing LYNX SHARE, paste this into Claude Code or Codex, then restart it when
 it is done:
 
-> Clone github.com/calvinw/LynxShareMCP into ~/develop and run its ./install.sh.
+> Clone github.com/calvinw/LynxShareMCP into ~/lynx-share and run its ./install.sh.
 
 ### Building LYNX SHARE yourself
 
-Optional: an official release is all you need. To build from source instead (CMake 3.22+, a C++20 compiler; on
-Linux, LYNX SHARE's build dependencies first; see its README), build next to this folder, then run `./install.sh`
-again:
+Optional: an official release is all you need. To build from source instead, build the
+[calvinw/LYNX-SHARE](https://github.com/calvinw/LYNX-SHARE) fork: its default `remote-api-ui` branch adds saving,
+pause, selecting a channel or opening the piano roll, loading sounds and writing notes while playing. You need CMake
+3.22+ and a C++20 compiler; on Linux, LYNX SHARE's build dependencies first (see its README). Build next to this
+folder, then run `./install.sh` again:
 
 ```sh
-cd ~/develop
-git clone --depth 1 https://github.com/Ka1-S/LYNX-SHARE.git
+cd ~/lynx-share
+git clone --depth 1 https://github.com/calvinw/LYNX-SHARE.git
 cd LYNX-SHARE
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target LYNX -j        # the first build takes a while
@@ -121,7 +123,7 @@ report steps).
 | Plugin sounds and effects | `plugin_params`, `set_plugin_params` (a channel's plugin or a mixer effect), `list_effects`, `get_effects`, `add_effect`, `remove_effect` |
 | Sounds | `find_sounds`, `load_sound`, `selected_sound`, `save_preset` (loading/saving need a `remote-api-ui` build) |
 | Patterns and notes | `add_pattern`, `clone_pattern`, `rename_pattern`, `delete_pattern`, `write_notes` (keys or note names like `"Bb2"`), `clear_notes` |
-| Playlist and mixer | `place_pattern`, `delete_clip`, `set_track` (track on/off, solo, name; `remote-api-ui`), `set_tempo`, `set_mixer_track` |
+| Playlist and mixer | `place_pattern`, `place_sample` (a sample as an audio clip, e.g. the Browser's selection; `remote-api-ui`), `delete_clip`, `set_track` (track on/off, solo, name; `remote-api-ui`), `set_tempo`, `set_mixer_track` |
 | Transport | `play`, `pause`, `stop`, `transport_status`, `select` |
 | Project | `save_project`, `new_project`, `undo`, `redo`, `remote_call` (any Remote Control operation) |
 
@@ -135,9 +137,10 @@ when called; everything else works. `select` can still change the current patter
 
 Not possible through an official release's API yet: shaping the built-in Synth's sound, loading samples, editing
 while playing, and setting a plugin parameter from text such as "800 Hz". A build of calvinw/LYNX-SHARE's
-`remote-api-ui` branch adds loading sounds (`load_sound`, including the Browser's selection via `selected_sound`),
-saving plugin presets, and writing notes while playing (`write_notes` / `clear_notes`; other edits still need a
-stop).
+`remote-api-ui` branch adds loading sounds (`load_sound`, including the Browser's selection via `selected_sound`,
+and Serum 2's own factory presets), dropping samples on the playlist as audio clips (`place_sample`), saving plugin
+presets, and editing while the song plays: every edit tool works without stopping (plugin knobs turn live and are not
+undo steps).
 
 [docs/REMOTE_API.md](docs/REMOTE_API.md) maps each tool to the API operations behind it and collects what we learned
 about plugin parameters (Serum 2's 2,600 parameters, menu steps, AU vs VST3, renamed macros).

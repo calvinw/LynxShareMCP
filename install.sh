@@ -4,7 +4,7 @@
 # Usage: ./install.sh [--claude] [--codex] [--agy] [--lynx /path/to/LYNX]
 #   --claude, --codex, --agy  register with only these clients (default: every one that is installed)
 #   --lynx PATH         the LYNX SHARE binary (0.1.28 or later)
-#                       (default: $LYNX_BIN, else a LYNX-SHARE build next to this folder or in ~/develop,
+#                       (default: $LYNX_BIN, else a LYNX-SHARE build next to this folder or in ~/lynx-share,
 #                       else /Applications/LYNX.app)
 set -euo pipefail
 
@@ -33,7 +33,7 @@ fi
 if [ "$(uname)" = Darwin ]; then REL="build/LYNX_artefacts/Release/LYNX.app/Contents/MacOS/LYNX"
 else REL="build/LYNX_artefacts/Release/LYNX"; fi
 if [ -z "$BIN" ]; then
-  for root in "$DIR/../LYNX-SHARE" "$HOME/develop/LYNX-SHARE"; do
+  for root in "$DIR/../LYNX-SHARE" "$HOME/lynx-share/LYNX-SHARE"; do
     if [ -x "$root/$REL" ]; then BIN="$(cd "$root" && pwd)/$REL"; break; fi
   done
 fi
@@ -46,7 +46,8 @@ if [ -n "$BIN" ] && [ -x "$BIN" ]; then
   echo "LYNX SHARE: $BIN"
 else
   echo "Warning: no LYNX SHARE binary found${BIN:+ at $BIN}."
-  echo "  Install or build LYNX SHARE 0.1.28+ (https://github.com/Ka1-S/LYNX-SHARE, see README.md),"
+  echo "  Build the fork (https://github.com/calvinw/LYNX-SHARE) in ~/lynx-share, or install an official"
+  echo "  LYNX SHARE 0.1.28+ release (https://github.com/Ka1-S/LYNX-SHARE/releases); see README.md,"
   echo "  then run ./install.sh --lynx /path/to/LYNX again. lynx_launch will not work until then."
   BIN="${BIN:-$DIR/../LYNX-SHARE/$REL}"
 fi

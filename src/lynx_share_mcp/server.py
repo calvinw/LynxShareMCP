@@ -17,7 +17,7 @@ from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 
-from . import library, theory
+from . import library, serum_preset, theory
 from .remote import LynxError, RemoteClient
 
 logging.basicConfig(level=os.environ.get("LYNX_MCP_LOG_LEVEL", "INFO").upper(), stream=sys.stderr,
@@ -69,9 +69,12 @@ How the project works:
 - Every edit tool is one undo step; the user can undo it with Cmd+Z (Ctrl+Z on Linux).
 
 Limits of this API:
-- Edits are refused while LYNX is playing: call stop first. Exceptions on calvinw/LYNX-SHARE remote-api-ui
-  builds (status capabilities): write_notes / clear_notes (notesWhilePlaying), set_track (tracksWhilePlaying),
-  and set_channel / set_mixer_track volume, pan and mute (levelsWhilePlaying) work while it plays.
+- A stock LYNX SHARE refuses edits while playing: call stop first. calvinw/LYNX-SHARE remote-api-ui builds whose
+  status capabilities include editsWhilePlaying take every edit while the music plays (no need to stop): notes,
+  patterns, clips, channels, effects, undo; plugin knobs (set_plugin_params) turn live there and are not undo steps.
+  Only restoring a running plugin's saved preset in place still waits for stop. Older fork builds: only
+  write_notes / clear_notes (notesWhilePlaying), set_track (tracksWhilePlaying) and set_channel / set_mixer_track
+  levels (levelsWhilePlaying).
 - Playlist tracks have an on/off switch (get_project_state "tracks"[i].muted); set_track switches it (and solos).
   To audition alternatives stacked on tracks, switch tracks rather than muting clips.
 - An edit is refused when the project changed since it was read (code "changed"): read again and redo the plan.
@@ -80,6 +83,8 @@ Limits of this API:
   through this API (those tools then say so; ask the user). Builds of calvinw/LYNX-SHARE's remote-api-ui branch can.
 - selected_sound tells what the user highlighted in LYNX's Browser; load_sound(sound="selected") loads it ("use
   this one as the kick"). Needs browser.selection (remote-api-ui builds).
+- To put a sample on the playlist as an audio clip (its waveform, as a Browser drag does), use place_sample
+  (sound="selected" for the Browser's highlighted file); load_sound instead makes a Sampler channel played by notes.
 - The piano roll shows ONE channel in the CURRENT pattern. After writing notes the user should look at, call
   select(pattern=..., channel=..., piano_roll=True).
 - Do not save after every edit: save_project only when the user asks.
@@ -933,7 +938,9 @@ def build_app() -> MCPServer:
         """Set parameters of `channel`'s plugin instrument, or of the effect in `slot` of `mixer_track`, as ONE
         undo step. values: {parameter name or index:
         normalized value 0..1}, e.g. {"Filter 1 On": 1, "Filter 1 Freq": 0.3, "Macro 1": 0.7}. A parameter with
-        steps snaps to the nearest one. Returns each parameter's new display value. Refused while playing."""
+        steps snaps to the nearest one. Returns each parameter's new display value. A stock LYNX refuses it while
+        playing; with editsWhilePlaying the knobs turn live on the running plugin (heard at once, kept by the next
+        save, not an undo step)."""
         s = _session()
         target = _plugin_target(s, channel, mixer_track, slot)
         info, params = _all_params(target)
@@ -1023,6 +1030,44 @@ def build_app() -> MCPServer:
         """Remove playlist clip `clip` (a clipId from get_project_state)."""
         client.write("playlist.edit", {"edits": [{"action": "remove", "clipId": clip}]})
         return {"deleted": clip}
+
+    @mcp.tool()
+    def place_sample(sound: str | list[str] = "selected", position: float = 0, track: int = 0,
+                     unit: Unit = "beats", reuse: bool = True) -> dict:
+        """Drop a sample on the playlist as an AUDIO CLIP (a waveform, the sample's own length at the project
+        tempo), exactly as dragging it from LYNX's Browser onto the Playlist does - not a Sampler channel playing a
+        note. sound: "selected" (the file highlighted in LYNX's Browser, see selected_sound), a file path (e.g.
+        from find_sounds kind="sample"), or a list of paths (placed on consecutive tracks). position: where it
+        starts; track: 0-based playlist track. reuse: a sample already on the playlist plays through its existing
+        audio-clip channel (False: a new channel per drop, as a mouse drop does). A MIDI file becomes pattern clips.
+        One undo step; works while playing. Needs playlist.add_audio (calvinw/LYNX-SHARE remote-api-ui)."""
+        _need("playlist.add_audio", "drop samples on the playlist")
+        if isinstance(sound, str) and sound.strip().lower() == "selected":
+            picked = selected_sound()
+            if not picked["selected"] or picked["kind"] != "sample":
+                raise LynxError("no sample is selected in LYNX's Browser (select an audio file there first; "
+                                f"selected: {picked['kind']})", "invalid")
+            paths = [picked["sound"]]
+        else:
+            paths = [sound] if isinstance(sound, str) else list(sound)
+        paths = [str(Path(p).expanduser()) for p in paths]
+        if track < 0:
+            raise LynxError("track must be a 0-based index", "invalid")
+        s = _session()
+        args: dict[str, Any] = {"paths": paths, "track": track,
+                                "startTicks": _to_ticks(position, unit, s["ppq"]), "reuse": reuse}
+        r = client.write("playlist.add_audio", args, observed=s)
+        clips = []
+        for c in r["clips"]:
+            row = {"kind": c["kind"], "track": c["track"],
+                   "position": _from_ticks(c["startTicks"], unit, s["ppq"]),
+                   "length": _from_ticks(c["lengthTicks"], unit, s["ppq"])}
+            if "channelName" in c:
+                row["channel"] = c["channelName"]
+            if "pattern" in c:
+                row["pattern"] = c["pattern"]
+            clips.append(row)
+        return {"clips": clips, "unit": unit}
 
     # ---- project settings -----------------------------------------------------------------------------------
     @mcp.tool()
@@ -1215,11 +1260,11 @@ def build_app() -> MCPServer:
 
         query: words that must all appear in the sound's name or folder, case-insensitive; | separates
         alternatives inside a word ("kick", "e.piano|rhodes", "pad warm", "bass fingered|finger").
-        kind: "sample" (audio file -> Sampler channel), "preset" (FL synth preset -> LYNX's Synth, converted:
+        kind: "sample" (audio file -> Sampler channel with load_sound, or an audio clip with place_sample), "preset" (FL synth preset -> LYNX's Synth, converted:
         an approximation of the FL plugin), "soundfont" (a General MIDI-style preset: pianos, strings, basses,
         and drum kits on bank 128 that play GM drum keys - 36 kick, 38 snare, 42 closed hat, 46 open hat),
-        "plugin" (a hosted plugin's .lynxpreset, e.g. a Serum 2 sound saved with save_preset: the real plugin with
-        its whole state - wavetables included).
+        "plugin" (a hosted plugin preset: .lynxpreset saved with save_preset, or a Serum 2 Factory/User
+        .SerumPreset - the real plugin with its whole state and wavetables included).
         everywhere: also Documents/Downloads/Desktop. Returns matches (pass "sound" to load_sound) and the folders
         with the most matches, to narrow the next search."""
         return library.search(query, kind, max(1, min(limit, 200)), everywhere)
@@ -1230,8 +1275,8 @@ def build_app() -> MCPServer:
         preset "path.sf2#bank:program", or a plugin preset .lynxpreset; or "selected": the file highlighted in
         LYNX's Browser, see selected_sound), in place: its notes, mixer track, volume and pan stay. Without
         `channel`, a new channel. name: rename it. A .lynxpreset on a channel that already has that plugin only
-        changes its sound. One undo step; stop playback first. Needs a LYNX build with channel.load_file
-        (calvinw/LYNX-SHARE remote-api-ui)."""
+        changes its sound. One undo step; works while playing with editsWhilePlaying (except a preset restored in
+        place on a running plugin). Needs a LYNX build with channel.load_file (calvinw/LYNX-SHARE remote-api-ui)."""
         _need("channel.load_file", "load sounds")
         if sound.strip().lower() == "selected":
             picked = selected_sound()
@@ -1240,7 +1285,10 @@ def build_app() -> MCPServer:
                                 f"there first; selected: {picked['kind']})", "invalid")
             sound = picked["sound"]
         path, bank, program = library.parse_sound(sound)
-        args: dict[str, Any] = {"path": str(Path(path).expanduser())}
+        file_path = Path(path).expanduser()
+        if file_path.suffix.lower() == ".serumpreset":
+            file_path = serum_preset.to_lynxpreset(file_path)
+        args: dict[str, Any] = {"path": str(file_path)}
         if bank is not None:
             args.update(bank=bank, program=program)
         s = _session()

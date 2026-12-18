@@ -15,6 +15,8 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+from . import serum_preset
+
 AUDIO = {".wav", ".flac", ".ogg", ".mp3", ".aif", ".aiff", ".wv"}
 # FL generators whose presets LYNX converts to its built-in Synth (BrowserComponent / core/FlpImport.h)
 CONVERTIBLE = {"3x osc", "sytrus", "harmor", "gms", "harmless", "minisynth", "fruity dx10", "dx10", "fruit kick",
@@ -111,13 +113,14 @@ def _load(index_mtime: float, sf_mtime: float, everywhere: bool) -> tuple[dict, 
 
 
 def plugin_presets() -> list[dict]:
-    """The user's hosted-plugin presets (<profile>/Presets/Plugins/<plugin>/*.lynxpreset: the plugin window's
-    Presets menu, the Browser's "Plugin presets", and save_preset). Read fresh every time: they change while LYNX runs."""
+    """Hosted-plugin presets: the user's .lynxpreset files (<profile>/Presets/Plugins/<plugin>/*.lynxpreset)
+    plus Xfer Serum 2's Factory and User .SerumPreset library. Read fresh every time: they change while LYNX runs."""
     root = profile_dir() / "Presets" / "Plugins"
     out = []
     for f in sorted(root.glob("*/*.lynxpreset")) if root.is_dir() else []:
         out.append({"sound": str(f), "kind": "plugin", "name": f.stem, "category": f"Plugin presets/{f.parent.name}",
                     "plugin": f.parent.name})
+    out.extend(serum_preset.list_presets())
     return out
 
 

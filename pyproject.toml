@@ -1,12 +1,13 @@
 [project]
 name = "lynx-share-mcp"
-version = "0.4.0"
+version = "0.5.0.dev0"
 description = "MCP server for LYNX SHARE: drives the app through its Remote Control API."
 requires-python = ">=3.10"
 readme = "README.md"
 license = { text = "MIT" }
 dependencies = [
     "mcp>=2.3,<3",
+    "zstandard>=0.22; python_version < \"3.14\"",
 ]
 
 [project.optional-dependencies]
