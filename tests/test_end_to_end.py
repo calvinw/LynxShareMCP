@@ -348,6 +348,17 @@ def test_place_sample(lynx_profile, tmp_path):
         assert "audio: Hit" in json.dumps(state), state
         with pytest.raises(RuntimeError, match="(?i)no sample is selected|nothing"):
             await call("place_sample")  # a fresh window has nothing selected in the Browser
+        if "pattern.delete" in ops:  # the Pattern menu's Delete, while playing, with its clips
+            ch = (await call("add_channel", name="Del Synth", instrument="Synth"))["channel"]
+            pat = (await call("add_pattern", name="Doomed", bars=1))["pattern"]
+            await call("write_notes", pattern=pat, channel=ch, notes=[{"position": 0, "length": 1, "key": 60}])
+            await call("place_pattern", pattern=pat, track=6, position=0)
+            await call("play", mode="song", from_position=0)
+            assert (await call("delete_pattern", pattern="Doomed"))["name"] == "Doomed"
+            assert "Doomed" not in json.dumps(await call("get_project_state"))
+            await call("stop")
+            await call("undo")
+            assert "Doomed" in json.dumps(await call("get_project_state"))
         if "channel.delete" in ops:  # the rack's own Delete: also in projects with arrangements, also playing
             await call("play", mode="song", from_position=0)
             r = await call("delete_channel", channel="Hit")

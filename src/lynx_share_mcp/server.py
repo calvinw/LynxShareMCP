@@ -1009,9 +1009,15 @@ def build_app() -> MCPServer:
 
     @mcp.tool()
     def delete_pattern(pattern: Ref) -> dict:
-        """Delete `pattern` (id, name or index) and its playlist clips."""
+        """Delete `pattern` (id, name or index) and its playlist clips. One undo step. On a LYNX with
+        pattern.delete (calvinw/LYNX-SHARE remote-api-ui) this is the Pattern menu's own Delete (any project, also
+        while playing); a stock release edits the project document, which refuses projects with arrangements,
+        automations or grooves."""
         s = _session()
         p = _pattern(s, pattern)
+        if "pattern.delete" in _operations():
+            client.write("pattern.delete", {"index": p["index"]}, observed=s)
+            return {"deleted": p["patternId"], "name": p["name"]}
         doc, snap = client.read_project()
         if doc["patterns"][p["index"]].get("uid") != p["patternId"]:
             raise LynxError("the project changed while reading it; try again", "changed")
