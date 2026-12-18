@@ -15,6 +15,8 @@ Needs calvinw/LYNX-SHARE `remote-api-ui` built from 2026-12-17 or later for the 
   `reuse=True` (the default) plays repeat drops of a sample through its one audio-clip channel.
 - Serum 2's own factory and user presets (`.SerumPreset`) show up in `find_sounds kind="plugin"` and load with
   `load_sound` (converted to a `.lynxpreset`, every setting kept). New dependency: `zstandard` (Python < 3.14).
+- `delete_channel` uses the fork's `channel.delete` (the Channel rack's own Delete) when LYNX has it, so it works in
+  projects with arrangements (every new LYNX project has one) and while playing.
 - `install.sh` also registers with Antigravity CLI (`agy`, `--agy`). Install docs now use `~/lynx-share`.
 
 ## 0.4.0 (2026-12-11)

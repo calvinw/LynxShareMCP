@@ -348,6 +348,15 @@ def test_place_sample(lynx_profile, tmp_path):
         assert "audio: Hit" in json.dumps(state), state
         with pytest.raises(RuntimeError, match="(?i)no sample is selected|nothing"):
             await call("place_sample")  # a fresh window has nothing selected in the Browser
+        if "channel.delete" in ops:  # the rack's own Delete: also in projects with arrangements, also playing
+            await call("play", mode="song", from_position=0)
+            r = await call("delete_channel", channel="Hit")
+            assert r["name"] == "Hit"
+            state = await call("get_project_state")
+            assert "Hit" not in json.dumps(state), state  # the channel and both audio clips went
+            await call("stop")
+            await call("undo")
+            assert "audio: Hit" in json.dumps(await call("get_project_state"))
 
     run_session(lynx_profile, body)
     if missing:

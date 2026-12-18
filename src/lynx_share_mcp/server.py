@@ -834,9 +834,15 @@ def build_app() -> MCPServer:
 
     @mcp.tool()
     def delete_channel(channel: Ref) -> dict:
-        """Delete `channel` (id, name or index) with its notes and audio clips."""
+        """Delete `channel` (id, name or index) with its notes and audio clips. One undo step. On a LYNX with
+        channel.delete (calvinw/LYNX-SHARE remote-api-ui) this is the Channel rack's own Delete (any project, also
+        while playing); a stock release edits the project document, which refuses projects with arrangements,
+        automations or grooves."""
         s = _session()
         ch = _channel(s, channel)
+        if "channel.delete" in _operations():
+            client.write("channel.delete", {"index": ch["index"]}, observed=s)
+            return {"deleted": ch["channelId"], "name": ch["name"]}
         doc, snap = client.read_project()
         if doc["channels"][ch["index"]].get("uid") != ch["channelId"]:
             raise LynxError("the project changed while reading it; try again", "changed")
