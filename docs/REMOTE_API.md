@@ -44,7 +44,8 @@ Code: [`src/lynx_share_mcp/remote.py`](../src/lynx_share_mcp/remote.py).
 | `write_notes`, `clear_notes` | `pattern.notes`, then `pattern.replace_notes` with the whole pattern; every note needs all 19 fields, and the server fills in LYNX's defaults. On a build with `capabilities.notesWhilePlaying`* this works while playing |
 | `add_channel` | `instrument.catalog` (prefers VST3, then CLAP, then AU), `channel.create` |
 | `set_channel` | `channel.set` (volume, pan, mute); `project.edit` for the name and mixer track |
-| `delete_channel`, `delete_pattern` | `project.read` + `project.edit`, renumbering note channels and clip patterns/channels in the same transaction; refused for projects with automations, extra arrangements or grooves |
+| `delete_channel` | `channel.delete`* (the Channel rack's Delete; any project, also while playing); on a stock build `project.read` + `project.edit` as for `delete_pattern` |
+| `delete_pattern` | `project.read` + `project.edit`, renumbering note channels and clip patterns/channels in the same transaction; refused for projects with automations, arrangements or grooves |
 | `plugin_params` | `plugin.inspect` (paged); target a channel's instrument or a mixer effect |
 | `set_plugin_params` | `plugin.inspect`, `plugin.parameters_set` (each entry needs `expectedValue`) |
 | `add_pattern`, `rename_pattern`, `clone_pattern` | `pattern.create`, `pattern.set`, `pattern.clone` |
