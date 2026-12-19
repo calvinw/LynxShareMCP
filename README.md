@@ -24,11 +24,13 @@ so you can take back anything with Cmd+Z.
 > *"Follow https://github.com/calvinw/LynxShareMCP/blob/main/docs/AGENT_SETUP.md to set up LYNX SHARE and the
 > lynx-share MCP server."*
 
-**1. Install LYNX SHARE.** Download the latest release from
-[Ka1-S/LYNX-SHARE releases](https://github.com/Ka1-S/LYNX-SHARE/releases) (on a Mac, `LYNX-…-macos-universal.dmg`)
-and drag LYNX SHARE into Applications. The app is not notarized, so the first time Control-click it and choose
-**Open** (on macOS 15+, try once, then System Settings > Privacy & Security > **Open Anyway**), or run
-`xattr -dr com.apple.quarantine /Applications/LYNX.app`.
+**1. Install LYNX SHARE.** On a Mac with Apple Silicon, take the
+[calvinw/LYNX-SHARE fork's](https://github.com/calvinw/LYNX-SHARE/releases/latest) prebuilt app (every tool of this
+server, including `listen`): download `LYNX-remote-api-ui-<date>-macos-arm64.zip`, unzip it and put `LYNX.app` in
+`~/lynx-share`. It is not notarized, so the first time Control-click it and choose **Open** (on macOS 15+, try once,
+then System Settings > Privacy & Security > **Open Anyway**), or run
+`xattr -dr com.apple.quarantine ~/lynx-share/LYNX.app`. On an Intel Mac or Linux, build the fork (below) or use an
+official release from [Ka1-S/LYNX-SHARE releases](https://github.com/Ka1-S/LYNX-SHARE/releases) (fewer tools).
 
 **2. Install this server:**
 
@@ -40,7 +42,7 @@ cd LynxShareMCP
 ```
 
 `install.sh` creates `.venv`, finds the LYNX binary (a `LYNX-SHARE` build next to this folder or in `~/lynx-share`,
-else `/Applications/LYNX.app`), and registers the server as `lynx-share` with every client it finds:
+then `~/lynx-share/LYNX.app`, else `/Applications/LYNX.app`), and registers the server as `lynx-share` with every client it finds:
 
 ```sh
 ./install.sh                    # Claude Code, Codex and Antigravity CLI, whichever are installed
@@ -51,11 +53,6 @@ else `/Applications/LYNX.app`), and registers the server as `lynx-share` with ev
 ```
 
 Restart the client afterwards so it loads the tools. Run `./install.sh` again after moving either folder.
-
-**Or let your agent do it.** After installing LYNX SHARE, paste this into Claude Code or Codex, then restart it when
-it is done:
-
-> Clone github.com/calvinw/LynxShareMCP into ~/lynx-share and run its ./install.sh.
 
 ### Building LYNX SHARE yourself
 

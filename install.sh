@@ -37,9 +37,9 @@ if [ -z "$BIN" ]; then
     if [ -x "$root/$REL" ]; then BIN="$(cd "$root" && pwd)/$REL"; break; fi
   done
 fi
-if [ -z "$BIN" ]; then   # an installed release
-  for app in /Applications/LYNX.app "$HOME/Applications/LYNX.app"; do
-    if [ -x "$app/Contents/MacOS/LYNX" ]; then BIN="$app/Contents/MacOS/LYNX"; break; fi
+if [ -z "$BIN" ]; then   # the fork's prebuilt app next to this folder (docs/AGENT_SETUP.md), else an installed release
+  for app in "$DIR/../LYNX.app" "$HOME/lynx-share/LYNX.app" /Applications/LYNX.app "$HOME/Applications/LYNX.app"; do
+    if [ -x "$app/Contents/MacOS/LYNX" ]; then BIN="$(cd "$app" && pwd)/Contents/MacOS/LYNX"; break; fi
   done
 fi
 if [ -n "$BIN" ] && [ -x "$BIN" ]; then
