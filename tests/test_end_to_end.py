@@ -646,3 +646,81 @@ def test_listen(lynx_profile):
     run_session(lynx_profile, body)
     if missing:
         pytest.skip("this LYNX build cannot listen (no listen capability)")
+
+
+def test_playlist_markers(lynx_profile):
+    """remote-api-ui "playlistMarkers" / "sectionPlayback": markers as sections, bar loops, seek, play a section once;
+    listen follows the loop. A stock build says what it needs."""
+    missing = []
+
+    async def body(call):
+        caps = (await call("remote_call", op="status"))["capabilities"]
+        if not caps.get("playlistMarkers"):
+            with pytest.raises(RuntimeError, match="remote-api-ui"):
+                await call("list_markers")
+            missing.append(True)
+            return
+        await call("stop")
+        await call("set_tempo", bpm=90)
+        ch = (await call("add_channel", name="Markers", instrument="Synth"))["channel"]
+        pat = (await call("add_pattern", name="SixteenBars", bars=16))["pattern"]
+        await call("write_notes", pattern=pat, channel=ch, notes=[{"position": 4 * b, "length": 1, "key": 60} for b in range(16)])
+        await call("place_pattern", pattern=pat, position=0, track=7)
+
+        before = (await call("remote_call", op="status"))["revision"]
+        for name, bar in (("Intro", 1), ("Verse", 5), ("Hook", 9)):
+            added = await call("add_marker", name=name, bar=bar)
+            assert added["marker"]["bar"] == bar and added["marker"]["tick"] == (bar - 1) * 3840, added
+        assert (await call("remote_call", op="status"))["revision"] == before + 3
+        t = await call("list_markers")
+        sec = {s["name"]: s for s in t["sections"]}
+        assert (sec["Verse"]["startTicks"], sec["Verse"]["endTicks"], sec["Verse"]["startBar"], sec["Verse"]["endBar"]) == (15360, 30720, 5, 8)
+        assert sec["Hook"]["endTicks"] == t["songEnd"]["tick"] >= 61440
+        with pytest.raises(RuntimeError, match="already"):
+            await call("add_marker", name="verse", bar=3)
+        with pytest.raises(RuntimeError, match="bar"):
+            await call("add_marker", name="Odd", bar=2.5)
+
+        # one undo step per marker edit
+        await call("undo")
+        assert "Hook" not in {s["name"] for s in (await call("list_markers"))["sections"]}
+        await call("redo")
+        assert "Hook" in {s["name"] for s in (await call("list_markers"))["sections"]}
+
+        # loop the Verse by bars, play, listen to one pass: the engine wraps at bar 9
+        loop = await call("set_loop", start_bar=5, end_bar=8)
+        assert loop["loop"]["startTicks"] == 15360 and loop["loop"]["endTicks"] == 30720, loop
+        assert (await call("loop_section", marker="verse"))["changed"] is False  # (the same range)
+        await call("play", mode="song")
+        t = await call("list_markers")
+        assert t["playback"]["kind"] == "loopRegion" and t["playback"]["playing"], t["playback"]
+        one = await call("listen")
+        rate = one["sampleRate"]
+        assert one["loopKind"] == "loopRegion" and abs(one["frames"] - 16 * 60 / 90 * rate) <= 2, one
+        with pytest.raises(RuntimeError, match="outside the loop"):
+            await call("go_to_marker", marker="Hook")
+
+        # clear while playing: keeps playing; then seek to the Hook
+        cleared = await call("clear_loop")
+        assert cleared["changed"] and cleared["playback"]["playing"], cleared
+        assert (await call("clear_loop"))["changed"] is False
+        went = await call("go_to_marker", marker="Hook")
+        assert went["positionTicks"] == 30720 and went["playing"], went
+        await call("stop")
+
+        # play the Intro once: it stops exactly at bar 5
+        done = await call("play_section", marker="Intro", wait=True)
+        assert done["audition"]["ended"] == "reachedEnd", done
+        status = await call("remote_call", op="status")
+        assert not status["playing"] and status["positionTicks"] == 15360, status
+
+        # rename and delete by the identity list_markers gives
+        await call("rename_marker", marker="Hook", new_name="Chorus")
+        chorus = next(m for m in (await call("list_markers"))["markers"] if m["name"] == "Chorus")
+        await call("delete_marker", marker=chorus)
+        names = [m["name"] for m in (await call("list_markers"))["markers"]]
+        assert "Chorus" not in names and "Verse" in names
+
+    run_session(lynx_profile, body)
+    if missing:
+        pytest.skip("this LYNX SHARE has no playlistMarkers (a stock build)")

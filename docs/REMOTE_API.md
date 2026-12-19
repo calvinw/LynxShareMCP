@@ -64,6 +64,10 @@ Code: [`src/lynx_share_mcp/remote.py`](../src/lynx_share_mcp/remote.py).
 | `load_sound`, `save_preset` | `channel.load_file`*, `channel.save_preset`* |
 | `selected_sound`, `load_sound(sound="selected")` | `browser.selection`*, then `channel.load_file`* |
 | `undo`, `redo` | `history.undo`, `history.redo` |
+| `list_markers` | `playlist.timeline`* |
+| `add_marker`, `rename_marker`, `delete_marker` | `playlist.marker`* (bound to the timeline read just before, with `expectedArrangement`) |
+| `set_loop`, `loop_section`, `clear_loop` | `playlist.loop`* |
+| `go_to_marker`, `play_section` | `transport.gotoMarker`*, `transport.playSection`* (`play_section(wait=True)` polls `playlist.timeline` until the audition ends, bounded) |
 | `remote_call` | any operation; edits get a fresh guard. `project.read` and `project.edit` are not exposed raw |
 
 \* These operations are not in stock LYNX SHARE. They are on the `remote-api-ui` branch of

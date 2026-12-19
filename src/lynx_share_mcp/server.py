@@ -17,7 +17,7 @@ from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 
-from . import library, listening, serum_preset, theory
+from . import library, listening, markers, serum_preset, theory
 from .remote import LynxError, RemoteClient
 
 logging.basicConfig(level=os.environ.get("LYNX_MCP_LOG_LEVEL", "INFO").upper(), stream=sys.stderr,
@@ -95,6 +95,14 @@ Limits of this API:
   "listen" capability): listen() = the next whole pass of the playing loop, listen(loops=2), listen(seconds=10),
   listen(last_seconds=15) from the Audio logger. The result is a file path, not audio you have heard: pass the WAV to an
   audio-capable input to listen, and say whether you heard it or only read its numbers.
+- Playlist markers and sections (remote-api-ui builds with "playlistMarkers"): list_markers shows the markers, the
+  sections they make (a section runs from a plain named marker to the next one, the last to the song's end), the stored
+  loop and what playback really loops. "Loop the verse" = loop_section("Verse"); "loop bars 5 to 8" = set_loop(5, 8)
+  (bars are 1-based and inclusive); "clear the loop" = clear_loop(); "go to the hook" = go_to_marker("Hook");
+  add_marker / rename_marker / delete_marker change plain markers only (one undo step each). Loop changes keep playback
+  playing or stopped unless start_playback=True. play_section("Hook") plays it once and stops at its end
+  ("sectionPlayback"). listen() always captures the next whole pass of whatever loops; it never picks a section, so
+  loop the section first, then listen.
 
 Writing music:
 - analyze_pattern gives a pattern's chords, the song's key and Roman numerals; use it to learn the harmony before
@@ -1327,6 +1335,122 @@ def build_app() -> MCPServer:
             result["pcm16Path"] = listening.pcm16_copy(job["path"])
         return result
 
+    # ---- Playlist markers, sections and the loop (remote-api-ui "playlistMarkers") -------------------------------
+    def _timeline() -> dict:
+        if "playlist.timeline" not in _operations():
+            raise LynxError("this LYNX SHARE has no Playlist marker controls (no playlist.timeline operation): it needs a "
+                            "calvinw/LYNX-SHARE remote-api-ui build with the \"playlistMarkers\" capability. Start that "
+                            "build with lynx_launch (LYNX_BIN)", "invalid")
+        return client.call("playlist.timeline")
+
+    def _marker_write(op: str, args: dict, seen: dict) -> dict:
+        """A guarded marker / loop / seek, bound to the timeline it was planned from (never refreshed behind the
+        caller's back: a changed project is refused, read again)."""
+        args = {**args, "expectedArrangement": seen["arrangement"]["index"]}
+        return client.write(op, args, observed=seen)
+
+    def _checked(fn, *a, **k):
+        try:
+            return fn(*a, **k)
+        except ValueError as e:
+            raise LynxError(str(e), "invalid") from None
+
+    @mcp.tool()
+    def list_markers() -> dict:
+        """The Playlist's time markers (index, tick, 1-based bar and beat, name, kind; only kind "marker" is
+        editable), the sections they make (name, startBar..endBar inclusive, ticks [startTicks, endTicks)), the song's
+        end, the stored loop range (and whether its switch is on), and what playback really follows right now
+        (playback.kind: loopRegion, wholeSong, pattern, sectionOnce; its range; playing; position). Works playing or
+        stopped."""
+        return _timeline()
+
+    @mcp.tool()
+    def add_marker(name: str, bar: int | None = None, beat: int | None = None, tick: int | None = None) -> dict:
+        """Add a plain named Playlist marker at bar (1-based) and beat (1-based, default 1), or at a raw tick. A
+        name or a position that another plain marker already has is refused (never replaced). One undo step."""
+        args = {"action": "add", "name": _checked(markers.name, name), **_checked(markers.position, bar, beat, tick)}
+        return _marker_write("playlist.marker", args, _timeline())
+
+    @mcp.tool()
+    def rename_marker(marker: str | dict, new_name: str) -> dict:
+        """Rename one plain marker (by name, or {index, tick, name} from list_markers when names repeat). One undo
+        step; the same name again changes nothing."""
+        args = {"action": "rename", "marker": _checked(markers.marker_ref, marker), "newName": _checked(markers.name, new_name, "new_name")}
+        return _marker_write("playlist.marker", args, _timeline())
+
+    @mcp.tool()
+    def delete_marker(marker: str | dict) -> dict:
+        """Delete one plain marker. Clips, other markers and the current loop range stay as they are. One undo
+        step."""
+        args = {"action": "delete", "marker": _checked(markers.marker_ref, marker)}
+        return _marker_write("playlist.marker", args, _timeline())
+
+    @mcp.tool()
+    def set_loop(start_bar: int | None = None, end_bar: int | None = None, start_playback: bool = False,
+                 start_tick: int | None = None, end_tick: int | None = None) -> dict:
+        """Loop bars start_bar..end_bar, inclusive and 1-based: set_loop(5, 8) loops bars 5-8 and wraps just before
+        bar 9. Or exact ticks [start_tick, end_tick). Switches to Song mode and turns the loop on. start_playback=False
+        keeps playing or stopped as it is (the playhead moves to the loop's start only if it is outside the loop);
+        True starts from the loop's start. Not an undo step (as the ruler)."""
+        args = {"action": "set", **_checked(markers.bar_range, start_bar, end_bar, start_tick, end_tick), "startPlayback": bool(start_playback)}
+        return _marker_write("playlist.loop", args, _timeline())
+
+    @mcp.tool()
+    def loop_section(marker: str | dict, end_marker: str | dict | None = None, start_playback: bool = False) -> dict:
+        """Loop a section: from the named marker up to the next section marker (exclusive), or up to end_marker;
+        the last section loops to the song's end. The bounds are fixed when set (renaming or deleting the marker later
+        does not move the loop). Same playback rules as set_loop."""
+        args: dict[str, Any] = {"action": "section", "marker": _checked(markers.marker_ref, marker), "startPlayback": bool(start_playback)}
+        if end_marker is not None:
+            args["endMarker"] = _checked(markers.marker_ref, end_marker, "end_marker")
+        return _marker_write("playlist.loop", args, _timeline())
+
+    @mcp.tool()
+    def clear_loop() -> dict:
+        """Clear the Playlist's loop range. Playback keeps going (or stays stopped) where it is; the whole song
+        repeats again as normal. Nothing else changes; clearing twice is a no-op."""
+        return _marker_write("playlist.loop", {"action": "clear"}, _timeline())
+
+    @mcp.tool()
+    def go_to_marker(marker: str | dict) -> dict:
+        """Move the playhead to a marker (Song mode). Playing keeps playing from there; stopped stays stopped. A
+        marker outside an active loop is refused (clear_loop or loop that section first)."""
+        return _marker_write("transport.gotoMarker", {"marker": _checked(markers.marker_ref, marker)}, _timeline())
+
+    @mcp.tool()
+    def play_section(marker: str | dict | None = None, end_marker: str | dict | None = None,
+                     start_bar: int | None = None, end_bar: int | None = None, wait: bool = False) -> dict:
+        """Play a section once and stop at its end (exclusive): from the named marker to the next section (or
+        end_marker), or bars start_bar..end_bar inclusive. The stop is LYNX's own, at the exact position (tempo changes
+        included); the loop range is kept and works again afterwards. Stop, a seek or a loop edit ends it early.
+        wait=True returns once it has stopped (bounded). Needs the "sectionPlayback" capability."""
+        if "transport.playSection" not in _operations():
+            raise LynxError("this LYNX SHARE cannot play a section once (no transport.playSection): it needs a "
+                            "calvinw/LYNX-SHARE remote-api-ui build with \"sectionPlayback\"", "invalid")
+        if (marker is None) == (start_bar is None and end_bar is None):
+            raise LynxError("give marker (with an optional end_marker), or start_bar and end_bar", "invalid")
+        if marker is not None:
+            args: dict[str, Any] = {"marker": _checked(markers.marker_ref, marker)}
+            if end_marker is not None:
+                args["endMarker"] = _checked(markers.marker_ref, end_marker, "end_marker")
+        else:
+            if end_marker is not None:
+                raise LynxError("end_marker goes with marker", "invalid")
+            args = _checked(markers.bar_range, start_bar, end_bar)
+        seen = _timeline()
+        started = _marker_write("transport.playSection", args, seen)
+        if not wait:
+            return started
+        audition = started["audition"]
+        seconds = started["range"]["lengthTicks"] / seen["ppq"] * 60.0 / max(seen["bpm"], 1.0)
+        deadline = time.monotonic() + seconds * 2 + 10.0
+        while time.monotonic() < deadline:
+            now = client.call("playlist.timeline")
+            if not now["audition"]["active"] or now["audition"]["id"] != audition["id"]:
+                return {**started, "audition": now["audition"], "playback": now["playback"]}
+            time.sleep(0.1)
+        raise LynxError("play_section: still playing after the expected time (is the audio device running?)", "failed")
+
     @mcp.tool()
     def select(pattern: Ref | None = None, channel: Ref | None = None, piano_roll: bool = False,
                mode: Literal["pattern", "song"] | None = None) -> dict:
@@ -1467,7 +1591,7 @@ def build_app() -> MCPServer:
         indices, normalized values."""
         read_only = {"api.describe", "status", "changes", "session.inspect", "device.state", "pattern.notes",
                      "plugin.inspect", "effect.catalog", "instrument.catalog", "playlist.inspect", "transport.stop",
-                     "browser.selection"}
+                     "browser.selection", "playlist.timeline"}
         if op == "project.read" or op == "project.edit":
             raise LynxError("use the other tools; whole-document reads and edits are not exposed raw", "invalid")
         return client.call(op, args) if op in read_only else client.write(op, args)

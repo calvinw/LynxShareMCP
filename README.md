@@ -122,6 +122,7 @@ report steps).
 | Patterns and notes | `add_pattern`, `clone_pattern`, `rename_pattern`, `delete_pattern`, `write_notes` (keys or note names like `"Bb2"`), `clear_notes` |
 | Playlist and mixer | `place_pattern`, `place_sample` (a sample as an audio clip, e.g. the Browser's selection; `remote-api-ui`), `delete_clip`, `set_track` (track on/off, solo, name; `remote-api-ui`), `set_tempo`, `set_mixer_track` (levels; `name` renames, `remote-api-ui`), `get_mixer` and `route_mixer` (sends, buses, sidechain; `remote-api-ui`) |
 | Transport | `play`, `pause`, `stop`, `transport_status`, `select` |
+| Markers and loops | `list_markers` (markers, sections, the loop, what playback loops), `add_marker`, `rename_marker`, `delete_marker`, `set_loop` (bars, inclusive), `loop_section`, `clear_loop`, `go_to_marker`, `play_section` (once, stopping at its end); `remote-api-ui` with `playlistMarkers` / `sectionPlayback` |
 | Listening | `listen` (what the Master plays, to a local WAV, while it keeps playing; `remote-api-ui` with `listen`) |
 | Project | `save_project`, `new_project`, `undo`, `redo`, `remote_call` (any Remote Control operation) |
 
@@ -162,6 +163,15 @@ for it: the latency for loops, 0 for seconds);
 heard the audio once it gives that file to an audio-capable input. A loops capture fails cleanly (playback carries on,
 nothing is kept) if the transport stops, the playhead jumps, the loop changes or the audio device restarts; playback
 that does not repeat needs `seconds`. A stock build answers with what it needs.
+
+Markers and sections (a `remote-api-ui` build with `playlistMarkers`): a section runs from a plain named Playlist
+marker to the next one (the last to the song's end); time signatures, key changes and marker actions are listed but are
+not boundaries. Bars are 1-based and inclusive: `set_loop(5, 8)` loops bars 5-8 and wraps just before bar 9;
+`loop_section("Verse")` loops that section. Loop changes keep playing or stopped as it is unless `start_playback=True`;
+`clear_loop()` lets the whole song repeat again. `go_to_marker("Hook")` refuses a marker outside an active loop.
+`play_section("Hook")` (`sectionPlayback`) plays it once and stops at its end exactly, keeping the loop range for
+afterwards. Marker edits are one undo step each; loop edits are not undo steps, as the ruler's. `listen` follows
+whatever loops: loop a section, then listen.
 
 [docs/REMOTE_API.md](docs/REMOTE_API.md) maps each tool to the API operations behind it and collects what we learned
 about plugin parameters (Serum 2's 2,600 parameters, menu steps, AU vs VST3, renamed macros).

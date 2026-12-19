@@ -12,6 +12,14 @@
   wraps and Pattern-mode repetitions), the Master's `latencySamples`, and `alignmentSamples` (loops: the latency;
   seconds: 0).
 
+- **Playlist markers and sections** (calvinw/LYNX-SHARE `remote-api-ui` with `playlistMarkers`): `list_markers`
+  (markers with 1-based bars and beats, the sections they make, the song's end, the stored loop and what playback
+  really loops), `add_marker` / `rename_marker` / `delete_marker` (plain markers only, one undo step each, duplicates
+  refused), `set_loop(start_bar, end_bar)` (inclusive bars, or ticks), `loop_section(marker, end_marker=None)`,
+  `clear_loop`, `go_to_marker` (refused outside an active loop). Loop changes keep playing or stopped unless
+  `start_playback=True`. `play_section` (`sectionPlayback`) plays a section once and stops exactly at its end
+  (`wait=True` returns when it has stopped). A stock build gets an error saying what it needs.
+
 ## 0.5.0 (2026-12-18)
 
 Tested with the official LYNX SHARE 0.1.34 release (13 pass; the 8 tests of the fork's additions skip) and with
