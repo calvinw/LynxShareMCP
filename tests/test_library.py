@@ -53,3 +53,14 @@ def test_serum_presets_discovered_and_converted(tmp_path, monkeypatch):
     state_line = [l for l in txt.splitlines() if l.startswith("state = ")][0]
     vc2 = base64.b64decode(state_line.split(" = ", 1)[1])
     assert vc2.startswith(b"VC2!") and b"<VST3PluginState><IComponent>" in vc2
+
+
+def test_fl_generators_any_version_or_place(tmp_path, monkeypatch):
+    # the folder LYNX's Browser found wins, whatever the FL version or install location (a trial too)
+    gens = tmp_path / "FL Studio 2026.app/Contents/Resources/FL/Data/Patches/Plugin presets/Generators"
+    gens.mkdir(parents=True)
+    assert library.fl_generators([str(tmp_path / "Music"), str(gens)]) == gens
+    # without FL Studio in the index or the Applications folders: none, and searching still works
+    monkeypatch.setattr(library.Path, "home", lambda: tmp_path / "nohome")
+    monkeypatch.setattr(library.Path, "glob", lambda self, pattern: iter(()))
+    assert library.fl_generators([str(tmp_path / "Music")]) is None

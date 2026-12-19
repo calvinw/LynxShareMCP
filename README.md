@@ -142,6 +142,12 @@ and Serum 2's own factory presets), dropping samples on the playlist as audio cl
 presets, and editing while the song plays: every edit tool works without stopping (plugin knobs turn live and are not
 undo steps).
 
+Where sounds come from: LYNX SHARE ships no samples. `find_sounds` searches what LYNX's Browser indexes: FL Studio's
+`Patches` folder (the Packs of drums, risers, vocals and FL synth presets) when FL Studio is installed (any version,
+the free trial included), LYNX's own Presets, `~/Music` and your SoundFonts; `everywhere=True` adds Documents,
+Downloads and Desktop. Without FL Studio there are no Packs: use the built-in instruments, plugins such as Serum 2
+(its factory presets are found where Serum installs them), and your own samples in `~/Music`.
+
 [docs/REMOTE_API.md](docs/REMOTE_API.md) maps each tool to the API operations behind it and collects what we learned
 about plugin parameters (Serum 2's 2,600 parameters, menu steps, AU vs VST3, renamed macros).
 

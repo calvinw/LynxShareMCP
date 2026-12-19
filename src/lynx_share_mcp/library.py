@@ -56,14 +56,31 @@ def _generator(category: str) -> str | None:
     return None
 
 
+GENERATORS = "Data/Patches/Plugin presets/Generators"
+
+
+def fl_generators(roots: list[str]) -> Path | None:
+    """FL Studio's 'Plugin presets/Generators' folder: the one LYNX's Browser found (any FL version or place,
+    a trial install too), else the newest FL Studio app in /Applications or ~/Applications. None without FL."""
+    for r in roots:
+        if r.replace(os.sep, "/").endswith(GENERATORS) and Path(r).is_dir():
+            return Path(r)
+    found = []
+    for apps in (Path("/Applications"), Path.home() / "Applications"):
+        found += [d / "Contents/Resources/FL" / GENERATORS for d in apps.glob("FL Studio*.app")]
+    found = sorted(d for d in found if d.is_dir())
+    return found[-1] if found else None
+
+
 @lru_cache(maxsize=4)
 def _load(index_mtime: float, sf_mtime: float, everywhere: bool) -> tuple[dict, ...]:
     prof = profile_dir()
     out: list[dict] = []
     home_user = [str(Path.home() / d) for d in USER_DIRS]
     bi = prof / "browser-index.txt"
+    roots: list[str] = []
     if bi.exists():
-        roots, cur = [], None
+        cur = None
         for line in bi.read_text(errors="replace").splitlines():
             tag, _, rest = line.partition("\t")
             if tag == "R":
@@ -89,9 +106,9 @@ def _load(index_mtime: float, sf_mtime: float, everywhere: bool) -> tuple[dict, 
                     out.append({"sound": path, "kind": "preset", "name": Path(rest).stem, "category": cat,
                                 "generator": gen})
     # LYNX's Browser index leaves out Toxic Biohazard's .tbio and Morphine's .mrp: list FL's folders of them directly
-    gens = Path("/Applications/FL Studio 2025.app/Contents/Resources/FL/Data/Patches/Plugin presets/Generators")
+    gens = fl_generators(roots)
     for gen, ext in (("Toxic Biohazard", ".tbio"), ("Morphine", ".mrp")):
-        for f in sorted((gens / gen).rglob("*" + ext)) if (gens / gen).is_dir() else []:
+        for f in sorted((gens / gen).rglob("*" + ext)) if gens and (gens / gen).is_dir() else []:
             out.append({"sound": str(f), "kind": "preset", "name": f.stem,
                         "category": str(f.parent.relative_to(gens.parent)), "generator": gen})
     sfi = prof / "soundfont-index.txt"

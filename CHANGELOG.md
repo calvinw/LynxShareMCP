@@ -22,6 +22,11 @@ Needs calvinw/LYNX-SHARE `remote-api-ui` built from 2026-12-17 or later for the 
 - `delete_channel` and `delete_pattern` use the fork's `channel.delete` / `pattern.delete` (the Channel rack's and
   the Pattern menu's own Delete) when LYNX has them, so they work in projects with arrangements (every new LYNX
   project has one) and while playing.
+- Fixed: `play(from_position=...)` reported the position from before the jump (LYNX applies it on its next audio
+  block); it now waits briefly and reports the new one.
+- Fixed: FL Studio's Toxic Biohazard / Morphine presets were looked for only in `/Applications/FL Studio 2025.app`;
+  now in the FL folder LYNX's Browser found (any version or place, the trial included), else any `FL Studio*.app`.
+  The README says where sounds come from (LYNX ships no samples; the Packs come with FL Studio).
 - `install.sh` also registers with Antigravity CLI (`agy`, `--agy`). Install docs now use `~/lynx-share`.
 
 ## 0.4.0 (2026-12-11)
