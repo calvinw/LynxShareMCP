@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **`listen`**: capture what LYNX's Master plays (after its fader) to a local 32-bit float WAV while playback goes on:
+  the next whole pass(es) of the playing loop (`loops`, 1-8), the next `seconds` (up to 120), or the Audio logger's
+  newest `last_seconds`. Returns the path, frames, levels, the loop's bounds and the joins between passes;
+  `pcm16=True` adds a 16-bit PCM copy. Polls LYNX's `listen.start` / `listen.status` with a bounded deadline, releasing
+  the connection between polls, and cancels the job if it gives up. Needs a calvinw/LYNX-SHARE `remote-api-ui` build
+  with the `listen` capability (from after 2026-12-18); a stock build gets an error saying so.
+
 ## 0.5.0 (2026-12-18)
 
 Tested with the official LYNX SHARE 0.1.34 release (13 pass; the 8 tests of the fork's additions skip) and with

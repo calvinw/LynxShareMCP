@@ -569,3 +569,67 @@ def test_mixer_routing(lynx_profile):
     run_session(lynx_profile, body)
     if missing:
         pytest.skip("this LYNX build cannot route mixer tracks (no mixerRouting capability)")
+
+
+def test_listen(lynx_profile):
+    """remote-api-ui "listen": the next pass(es) of the playing loop, the next seconds and the Audio logger's history
+    to a float WAV while playback goes on; refusals; no project change. A stock build says what it needs."""
+    from lynx_share_mcp import listening
+
+    missing = []
+
+    async def body(call):
+        caps = (await call("remote_call", op="status"))["capabilities"]
+        if not caps.get("listen"):
+            with pytest.raises(RuntimeError, match="remote-api-ui"):
+                await call("listen")
+            missing.append(True)
+            return
+        await call("set_tempo", bpm=130)
+        ch = (await call("add_channel", name="Listen", instrument="Synth"))["channel"]
+        pat = (await call("add_pattern", name="OneBar"))["pattern"]
+        await call("write_notes", pattern=pat, channel=ch,
+                   notes=[{"position": i, "length": 0.5, "key": k} for i, k in enumerate([57, 60, 64, 67])])
+        await call("play", mode="pattern", pattern=pat)
+        before = (await call("remote_call", op="status"))["revision"]
+
+        one = await call("listen")
+        assert one["state"] == "ready" and one["mode"] == "loops" and one["loopKind"] == "pattern", one
+        rate = one["sampleRate"]
+        bar = 4 * 60 / 130 * rate  # 1.846 s at 130 BPM, a sanity check only (the engine places the passes)
+        assert abs(one["frames"] - bar) <= 2, (one["frames"], bar)
+        assert one["passes"] == 1 and one["wrapOffsets"] == [] and one["tap"] == "masterPostFader"
+        channels, wav_rate, samples = listening.float_frames(one["path"])
+        assert (channels, wav_rate, len(samples) // 2) == (2, rate, one["frames"])
+        assert not one["silent"] and max(abs(v) for v in samples) > 1e-3
+
+        two = await call("listen", loops=2, pcm16=True)
+        assert two["passes"] == 2 and len(two["wrapOffsets"]) == 1
+        assert abs(two["wrapOffsets"][0] - bar) <= 2 and abs(two["frames"] - 2 * bar) <= 3, two
+        assert Path(two["pcm16Path"]).is_file()
+
+        timed = await call("listen", seconds=1.5)
+        assert timed["mode"] == "seconds" and timed["frames"] == round(1.5 * rate), timed
+
+        assert (await call("transport_status"))["state"] == "playing"  # playback went on throughout
+        try:  # (the Audio logger's state is the app's default in this profile; listen never changes it)
+            hist = await call("listen", last_seconds=2)
+            assert hist["mode"] == "last_seconds" and hist["tap"].startswith("master") and hist["frames"] > 0, hist
+        except RuntimeError as e:
+            assert "audio logger" in str(e).lower(), e
+        for bad in ({"loops": 1.5}, {"loops": 9}, {"seconds": 0}, {"seconds": 1, "loops": 1}, {"last_seconds": 500}):
+            with pytest.raises(RuntimeError):
+                await call("listen", **bad)
+        assert (await call("remote_call", op="status"))["revision"] == before  # no edit, no undo step
+
+        await call("stop")
+        with pytest.raises(RuntimeError, match="(?i)stopped"):
+            await call("listen")
+        assert (await call("listen", seconds=0.5))["frames"] == round(0.5 * rate)  # (stopped: still the Master)
+
+        await call("delete_pattern", pattern=pat)
+        await call("delete_channel", channel=ch)
+
+    run_session(lynx_profile, body)
+    if missing:
+        pytest.skip("this LYNX build cannot listen (no listen capability)")

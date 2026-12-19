@@ -17,7 +17,7 @@ from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 
-from . import library, serum_preset, theory
+from . import library, listening, serum_preset, theory
 from .remote import LynxError, RemoteClient
 
 logging.basicConfig(level=os.environ.get("LYNX_MCP_LOG_LEVEL", "INFO").upper(), stream=sys.stderr,
@@ -91,6 +91,10 @@ Limits of this API:
 - The piano roll shows ONE channel in the CURRENT pattern. After writing notes the user should look at, call
   select(pattern=..., channel=..., piano_roll=True).
 - Do not save after every edit: save_project only when the user asks.
+- listen captures what the Master plays to a local WAV while it keeps playing (remote-api-ui builds with the
+  "listen" capability): listen() = the next whole pass of the playing loop, listen(loops=2), listen(seconds=10),
+  listen(last_seconds=15) from the Audio logger. The result is a file path, not audio you have heard: pass the WAV to an
+  audio-capable input to listen, and say whether you heard it or only read its numbers.
 
 Writing music:
 - analyze_pattern gives a pattern's chords, the song's key and Roman numerals; use it to learn the harmony before
@@ -1258,6 +1262,67 @@ def build_app() -> MCPServer:
     def transport_status(unit: Unit = "beats") -> dict:
         """Playing or stopped; pattern or song mode; the playhead position; the tempo; the current pattern."""
         return _transport(client.call("status"), unit)
+
+    @mcp.tool()
+    def listen(loops: int | None = None, seconds: float | None = None, last_seconds: float | None = None,
+               pcm16: bool = False) -> dict:
+        """Capture what LYNX's Master plays (after its fader: every unsaved instrument, effect, mixer and master
+        level, as the user hears it) to a local stereo WAV, while playback goes on. Give at most one of:
+        loops (1-8, default 1): the next whole pass(es) of the loop that is playing (the loop region, the whole song
+        when it repeats, or the current pattern in Pattern mode); a pass already under way is skipped, so this waits
+        up to one loop first. Playback must be running. seconds (up to 120): the next N seconds of the Master.
+        last_seconds (up to 120): the newest N seconds LYNX's Audio logger remembers (Tools > Audio logger must be
+        on; it works while stopped). Returns the WAV's absolute path (32-bit float), frames, seconds, levels, the
+        loop's bounds and the joins between passes (wrapOffsets, in frames). pcm16=True also writes a 16-bit PCM copy
+        (pcm16Path) for audio inputs that need one. The path is a file: to actually hear it, give the WAV to an
+        audio-capable input; reading the numbers is not listening. Needs a calvinw/LYNX-SHARE remote-api-ui build with
+        the "listen" capability."""
+        try:
+            args = listening.check_selector(loops, seconds, last_seconds)
+        except ValueError as e:
+            raise LynxError(str(e), "invalid") from None
+        if "listen.start" not in _operations():
+            raise LynxError("this LYNX SHARE cannot listen (no listen.start operation): it needs a calvinw/LYNX-SHARE "
+                            "remote-api-ui build from after 2026-12-18 with the \"listen\" capability. Start that build "
+                            "with lynx_launch (LYNX_BIN), or export the song to a WAV in the window", "invalid")
+        import uuid
+        args["requestId"] = uuid.uuid4().hex
+        try:
+            job = client.call("listen.start", args)
+        except LynxError as e:
+            if e.code is not None:
+                raise
+            job = client.call("listen.start", args)  # (the answer was lost: the same requestId gives the same job)
+        if "loops" in args:
+            budget = listening.MAX_SECONDS * 2 + 30.0  # (a pass to wait out, then the passes)
+        elif "seconds" in args:
+            budget = args["seconds"] + 30.0
+        else:
+            budget = 60.0
+        deadline, done = time.monotonic() + budget, False
+        try:
+            while True:
+                if job["state"] in ("ready", "failed", "cancelled"):
+                    done = True
+                    break
+                if time.monotonic() > deadline:
+                    break
+                time.sleep(0.25)  # (the client's lock is free between calls: other tools may run)
+                job = client.call("listen.status", {"jobId": job["jobId"]})
+        finally:
+            if not done:  # timed out here, or this call was interrupted: nothing keeps capturing
+                try:
+                    client.call("listen.cancel", {"jobId": job["jobId"]})
+                except LynxError:
+                    pass
+        if not done:
+            raise LynxError(f"listen: no result within {budget:.0f} s; the capture was cancelled", "failed")
+        if job["state"] != "ready":
+            raise LynxError(f"listen: {job.get('error', job['state'])}", job.get("code") or "failed")
+        result = {k: v for k, v in job.items() if k not in ("requestId",)}
+        if pcm16:
+            result["pcm16Path"] = listening.pcm16_copy(job["path"])
+        return result
 
     @mcp.tool()
     def select(pattern: Ref | None = None, channel: Ref | None = None, piano_roll: bool = False,

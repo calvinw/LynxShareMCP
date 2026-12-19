@@ -54,6 +54,7 @@ Code: [`src/lynx_share_mcp/remote.py`](../src/lynx_share_mcp/remote.py).
 | `analyze_pattern`, `check_bass` | `pattern.notes` of every pitched pattern (the song's key), then local analysis (`theory.py`) |
 | `place_pattern`, `delete_clip` | `playlist.edit` |
 | `set_track` | `playlist.inspect` (for solo), `playlist.tracks`* |
+| `listen` | `listen.start`* (one job; `requestId` makes a retried start safe), `listen.status`* polled every 0.25 s with the connection released in between, `listen.cancel`* when it gives up; the WAV is written by LYNX to its own temporary folder |
 | `place_sample` | `browser.selection`* (for `"selected"`), `playlist.add_audio`* |
 | `set_tempo`, `set_mixer_track` | `tempo.set`, `mixer.set` |
 | `play`, `stop`, `pause` | `transport.play`, `transport.stop`, `transport.pause`* |

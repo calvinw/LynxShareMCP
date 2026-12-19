@@ -125,6 +125,7 @@ report steps).
 | Patterns and notes | `add_pattern`, `clone_pattern`, `rename_pattern`, `delete_pattern`, `write_notes` (keys or note names like `"Bb2"`), `clear_notes` |
 | Playlist and mixer | `place_pattern`, `place_sample` (a sample as an audio clip, e.g. the Browser's selection; `remote-api-ui`), `delete_clip`, `set_track` (track on/off, solo, name; `remote-api-ui`), `set_tempo`, `set_mixer_track` (levels; `name` renames, `remote-api-ui`), `get_mixer` and `route_mixer` (sends, buses, sidechain; `remote-api-ui`) |
 | Transport | `play`, `pause`, `stop`, `transport_status`, `select` |
+| Listening | `listen` (what the Master plays, to a local WAV, while it keeps playing; `remote-api-ui` with `listen`) |
 | Project | `save_project`, `new_project`, `undo`, `redo`, `remote_call` (any Remote Control operation) |
 
 Channels and patterns are named by id, name or index. Positions and lengths are in beats by default
@@ -147,6 +148,19 @@ Where sounds come from: LYNX SHARE ships no samples. `find_sounds` searches what
 the free trial included), LYNX's own Presets, `~/Music` and your SoundFonts; `everywhere=True` adds Documents,
 Downloads and Desktop. Without FL Studio there are no Packs: use the built-in instruments, plugins such as Serum 2
 (its factory presets are found where Serum installs them), and your own samples in `~/Music`.
+
+Listening (a `remote-api-ui` build whose status capabilities include `listen`): `listen()` captures the next whole
+pass of the loop that is playing, after the Master's fader, so every unsaved instrument, effect and mixer change is in
+it, without stopping, seeking or soloing anything. `listen(loops=2)` takes two passes with their join intact,
+`listen(seconds=10)` the next ten seconds, and `listen(last_seconds=15)` the newest 15 seconds LYNX's Audio logger
+remembers (Tools > Audio logger must be on; it also works while stopped; choose its new "Post fader" position to
+include the master volume). Limits: 8 loops, 120 s of audio per file, and up to 120 s waiting for the next pass to
+begin. The result is a 32-bit float stereo WAV at the device rate in LYNX's private `LYNX listen` temporary folder
+(kept 30 minutes) with its frames, seconds, peak/RMS, the loop's bounds and the frames where passes join;
+`pcm16=True` also writes a 16-bit PCM copy for audio inputs that need one. The tool returns a path: an agent has only
+heard the audio once it gives that file to an audio-capable input. A loops capture fails cleanly (playback carries on,
+nothing is kept) if the transport stops, the playhead jumps, the loop changes or the audio device restarts; playback
+that does not repeat needs `seconds`. A stock build answers with what it needs.
 
 [docs/REMOTE_API.md](docs/REMOTE_API.md) maps each tool to the API operations behind it and collects what we learned
 about plugin parameters (Serum 2's 2,600 parameters, menu steps, AU vs VST3, renamed macros).
@@ -184,7 +198,11 @@ LYNX_BIN=../LYNX-SHARE/build/LYNX_artefacts/Release/LYNX .venv/bin/pytest -v    
 ```
 
 With a stock build, the tests of the `remote-api-ui` additions (save, pause, select; notes while playing; the
-Browser selection) are skipped; with a `remote-api-ui` build they all run.
+Browser selection; listening) are skipped; with a `remote-api-ui` build they all run. The unit tests need no LYNX:
+
+```sh
+.venv/bin/pytest -q tests/test_library.py tests/test_theory.py tests/test_listening.py
+```
 
 ## License
 
