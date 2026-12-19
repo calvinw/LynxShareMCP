@@ -220,6 +220,7 @@ def test_ui_hooks_save_pause_select(lynx_profile, tmp_path):
 
         t = await call("play", mode="pattern", pattern=pat, from_position=4)
         assert t["state"] == "playing" and t["mode"] == "pattern", t
+        assert 4 <= t["position"] < 6, t  # the position after the jump, not the one before it
         time.sleep(0.4)
         paused = await call("pause")
         assert paused["state"] == "stopped" and paused["position"] >= 4, paused

@@ -1226,6 +1226,14 @@ def build_app() -> MCPServer:
             if from_position is not None:
                 args["fromTicks"] = _to_ticks(from_position, unit, s["ppq"])
             client.write("transport.play", args, observed=s)
+            if from_position is not None:
+                # LYNX's audio thread applies the jump on its next block: report the new position, not the old one
+                target, window = args["fromTicks"], 2 * s["ppq"]
+                for _ in range(25):
+                    now = client.call("status")
+                    if target <= now["positionTicks"] < target + window:
+                        return _transport(now, unit)
+                    time.sleep(0.02)
         else:
             if from_position is not None:
                 _need("transport.pause", "start playback from a given position")
