@@ -1,6 +1,6 @@
 [project]
 name = "lynx-share-mcp"
-version = "0.5.0"
+version = "0.6.0"
 description = "MCP server for LYNX SHARE: drives the app through its Remote Control API."
 requires-python = ">=3.10"
 readme = "README.md"
@@ -22,3 +22,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/lynx_share_mcp"]
+exclude = ["src/lynx_share_mcp/follow.py"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["src/lynx_share_mcp/follow.py"]

@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-19)
+
+Tested with calvinw/LYNX-SHARE `remote-api-ui` at 2724202c8 (release `remote-api-ui-2026.12.19`; all 29 pass) and
+the official LYNX SHARE 0.1.34 release (19 pass; the 10 tests of the fork's additions skip, checking first that each
+tool says what it needs). Needs a `remote-api-ui` build from 2026-12-19 for the marker tools, from 2026-12-18 for
+`listen`.
+
 
 - **`listen`**: capture what LYNX's Master plays (after its fader) to a local 32-bit float WAV while playback goes on:
   the next whole pass(es) of the playing loop (`loops`, 1-8), the next `seconds` (up to 120), or the Audio logger's

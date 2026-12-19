@@ -26,7 +26,7 @@ so you can take back anything with Cmd+Z.
 
 **1. Install LYNX SHARE.** On a Mac with Apple Silicon, take the
 [calvinw/LYNX-SHARE fork's](https://github.com/calvinw/LYNX-SHARE/releases/latest) prebuilt app (every tool of this
-server, including `listen`): download `LYNX-remote-api-ui-<date>-macos-arm64.zip`, unzip it and put `LYNX.app` in
+server, including `listen` and the Playlist marker tools): download `LYNX-remote-api-ui-<date>-macos-arm64.zip`, unzip it and put `LYNX.app` in
 `~/lynx-share`. It is not notarized, so the first time Control-click it and choose **Open** (on macOS 15+, try once,
 then System Settings > Privacy & Security > **Open Anyway**), or run
 `xattr -dr com.apple.quarantine ~/lynx-share/LYNX.app`. On an Intel Mac or Linux, build the fork (below) or use an
@@ -209,11 +209,13 @@ LYNX_BIN=../LYNX-SHARE/build/LYNX_artefacts/Release/LYNX .venv/bin/pytest -v    
 ```
 
 With a stock build, the tests of the `remote-api-ui` additions (save, pause, select; notes while playing; the
-Browser selection; listening) are skipped; with a `remote-api-ui` build they all run. The unit tests need no LYNX:
+Browser selection; listening; Playlist markers) are skipped; with a `remote-api-ui` build they all run. The unit tests need no LYNX:
 
 ```sh
-.venv/bin/pytest -q tests/test_library.py tests/test_theory.py tests/test_listening.py
+.venv/bin/pytest -q tests/test_library.py tests/test_theory.py tests/test_listening.py tests/test_markers.py
 ```
+
+Last run for 0.6.0: the fork `remote-api-ui-2026.12.19`, 29 pass; the official 0.1.34 release, 19 pass and 10 skip.
 
 ## License
 

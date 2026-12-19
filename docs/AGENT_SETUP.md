@@ -12,7 +12,7 @@ Everything goes in one folder:
 └── LynxShareMCP/   the MCP server (Python), registered with Claude Code / Codex
 ```
 
-- The fork (all of the MCP's tools, including `listen`): https://github.com/calvinw/LYNX-SHARE/releases
+- The fork (all of the MCP's tools, including `listen` and the Playlist marker tools): https://github.com/calvinw/LYNX-SHARE/releases
 - The MCP server: https://github.com/calvinw/LynxShareMCP
 - The official LYNX SHARE, a fallback with fewer tools: https://github.com/Ka1-S/LYNX-SHARE/releases
 
@@ -74,7 +74,7 @@ cmake --build build --target LYNX -j
 The binary is `~/lynx-share/LYNX-SHARE/build/LYNX_artefacts/Release/LYNX.app/Contents/MacOS/LYNX` (macOS) or
 `~/lynx-share/LYNX-SHARE/build/LYNX_artefacts/Release/LYNX` (Linux).
 
-**Or the official release** (no build; fewer tools: no `listen`, no saving, no edits while playing). On an Intel
+**Or the official release** (no build; fewer tools: no `listen`, no markers or loops, no saving, no edits while playing). On an Intel
 Mac, the newest `LYNX-…-macos-universal.dmg` from https://github.com/Ka1-S/LYNX-SHARE/releases into
 `/Applications`; on Linux, the newest `LYNX-…-x86_64.AppImage` at `~/lynx-share/LYNX.AppImage`, `chmod +x`. All
 official releases are marked pre-release, so take the newest from `releases?per_page=1`, not `releases/latest`.
@@ -110,6 +110,8 @@ for example:
 
 > Listen to the loop and tell me what you hear
 
+> Add markers Intro at bar 1, Verse at bar 5 and Hook at bar 9, then loop the verse
+
 `lynx_launch` opens LYNX with Remote Control on. If they open LYNX themselves instead, they turn on
 **Settings > General > Remote control**.
 
@@ -117,7 +119,7 @@ Good to know:
 - Every edit is one undo step (Cmd+Z). The agent saves only when asked.
 - `listen` writes a WAV the agent can hear only if it can take audio input; reading the numbers is not listening.
 - With the official release instead of the fork: no saving, pause, new project, play from a position, piano roll,
-  loading sounds or `listen`, and edits wait for stop. Those tools say so.
+  loading sounds, `listen` or the marker and loop tools, and edits wait for stop. Those tools say so.
 
 ## Troubleshooting
 
