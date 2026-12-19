@@ -156,7 +156,11 @@ it, without stopping, seeking or soloing anything. `listen(loops=2)` takes two p
 remembers (Tools > Audio logger must be on; it also works while stopped; choose its new "Post fader" position to
 include the master volume). Limits: 8 loops, 120 s of audio per file, and up to 120 s waiting for the next pass to
 begin. The result is a 32-bit float stereo WAV at the device rate in LYNX's private `LYNX listen` temporary folder
-(kept 30 minutes) with its frames, seconds, peak/RMS, the loop's bounds and the frames where passes join;
+(kept 30 minutes; a LYNX started with `LYNX_PROFILE_DIR` keeps its own in `<profile>/cache/LYNX listen`) with its
+frames, seconds, peak/RMS, the loop's bounds and the frames where passes join (for `seconds`, `loopWraps` counts every
+pass start heard in the file: a Song-mode wrap or a Pattern-mode repetition, as Pattern mode never wraps the
+transport), `latencySamples` (the Master's delay compensation) and `alignmentSamples` (how far the capture was moved
+for it: the latency for loops, 0 for seconds);
 `pcm16=True` also writes a 16-bit PCM copy for audio inputs that need one. The tool returns a path: an agent has only
 heard the audio once it gives that file to an audio-capable input. A loops capture fails cleanly (playback carries on,
 nothing is kept) if the transport stops, the playhead jumps, the loop changes or the audio device restarts; playback

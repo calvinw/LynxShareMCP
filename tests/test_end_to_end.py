@@ -611,6 +611,19 @@ def test_listen(lynx_profile):
         timed = await call("listen", seconds=1.5)
         assert timed["mode"] == "seconds" and timed["frames"] == round(1.5 * rate), timed
 
+        # seconds over several passes of the pattern: Pattern mode never wraps the transport, so the pass starts are
+        # the pattern's repetitions; the same Master latency as the loops captures, and no alignment of the start
+        five = await call("listen", seconds=5)
+        assert five["frames"] == 5 * rate and five["loopKind"] == "pattern", five
+        assert five["loopWraps"] == len(five["wrapOffsets"]) and five["loopWraps"] in (2, 3), five
+        joins = five["wrapOffsets"]
+        assert all(abs(b - a - bar) <= 2 for a, b in zip(joins, joins[1:])), joins
+        assert five["latencySamples"] == one["latencySamples"] == two["latencySamples"], (five, one)
+        assert five["alignmentSamples"] == 0 and one["alignmentSamples"] == one["latencySamples"], (five, one)
+        # this LYNX runs in a disposable profile: its files stay in the profile (never the shared listen folder)
+        for r in (one, two, timed, five):
+            assert Path(r["path"]).resolve().is_relative_to(Path(lynx_profile).resolve() / "cache" / "LYNX listen"), r["path"]
+
         assert (await call("transport_status"))["state"] == "playing"  # playback went on throughout
         try:  # (the Audio logger's state is the app's default in this profile; listen never changes it)
             hist = await call("listen", last_seconds=2)

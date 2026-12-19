@@ -8,6 +8,9 @@
   `pcm16=True` adds a 16-bit PCM copy. Polls LYNX's `listen.start` / `listen.status` with a bounded deadline, releasing
   the connection between polls, and cancels the job if it gives up. Needs a calvinw/LYNX-SHARE `remote-api-ui` build
   with the `listen` capability (from after 2026-12-18); a stock build gets an error saying so.
+  Timed captures report `loopKind`, `loopWraps` and `wrapOffsets` for every pass start heard in the file (Song-mode
+  wraps and Pattern-mode repetitions), the Master's `latencySamples`, and `alignmentSamples` (loops: the latency;
+  seconds: 0).
 
 ## 0.5.0 (2026-12-18)
 

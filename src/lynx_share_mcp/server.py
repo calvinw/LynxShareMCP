@@ -1273,7 +1273,10 @@ def build_app() -> MCPServer:
         up to one loop first. Playback must be running. seconds (up to 120): the next N seconds of the Master.
         last_seconds (up to 120): the newest N seconds LYNX's Audio logger remembers (Tools > Audio logger must be
         on; it works while stopped). Returns the WAV's absolute path (32-bit float), frames, seconds, levels, the
-        loop's bounds and the joins between passes (wrapOffsets, in frames). pcm16=True also writes a 16-bit PCM copy
+        loop's bounds and the joins between passes (wrapOffsets, in frames; for seconds also loopWraps, every pass
+        start heard in the file, Song-mode wraps and Pattern-mode repetitions alike), latencySamples (the Master's
+        delay compensation) and alignmentSamples (how far the capture was moved for it: loops = latency, seconds 0).
+        pcm16=True also writes a 16-bit PCM copy
         (pcm16Path) for audio inputs that need one. The path is a file: to actually hear it, give the WAV to an
         audio-capable input; reading the numbers is not listening. Needs a calvinw/LYNX-SHARE remote-api-ui build with
         the "listen" capability."""
