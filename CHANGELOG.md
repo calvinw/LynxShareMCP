@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.5.0 (unreleased)
+## 0.5.0 (2026-12-18)
+
+Tested with the official LYNX SHARE 0.1.34 release (13 pass; the 8 tests of the fork's additions skip) and with
+calvinw/LYNX-SHARE `remote-api-ui` at 38d59e35c (2026-12-18; all 21 pass).
 
 Needs calvinw/LYNX-SHARE `remote-api-ui` built from 2026-12-17 or later for the first two; stock LYNX SHARE skips them.
 
